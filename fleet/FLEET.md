@@ -25,7 +25,7 @@ Never hand-place these: `ck setup` refuses binaries it did not install.
 | `ck-entorhinal` | 0.1.46 (`84677e1`) | `submodules/entorhinal`, unmodified upstream. The submodule pointer is ahead of the deployed build. |
 | `ck-fusiform`, `ck-models` | 0.1.0 | `submodules/fusiform` (`ck models` CLI). |
 | `ck-astrocyte` | 0.1.0 | `submodules/astrocyte` (AI usage and spend ledger). |
-| `ck-uc-discussions` | source and deployed 0.2.0-alpha.1 (Arcus-published 0.1.2, pkg `uc-discussions` seq 3) | `modules/uc-discussions/`, deployed at `~/.local/bin/ck-uc-discussions` (sha256 `b2fd43db...`) since 2026-11-22. S1 adds the author-membership check and `discussions.capabilities`; built locally from `c5a329d8` and not yet re-packaged for Arcus. |
+| `ck-uc-discussions` | source and deployed 0.2.0-alpha.1 (Arcus-published 0.1.2, pkg `uc-discussions` seq 3) | `modules/uc-discussions/`, deployed at `~/.local/bin/ck-uc-discussions` (sha256 `b2fd43db...`) since 2026-11-22. S1 adds the author-membership check and `discussions.capabilities`; built locally from `c5a329d8` and not yet re-packaged for Arcus. Also attached (darwin-arm64 binary + `SHA256SUMS`, same sha256) to GitHub prerelease `uc-discussions-v0.2.0-alpha.1` on 2026-12-01 for uc-studio, which cannot pull via Arcus. |
 
 ## Retired
 
