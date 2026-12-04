@@ -90,6 +90,27 @@ In worker `~/.config/opencode/opencode.json`:
 }
 ```
 
+### For Gemini.app on the primary Mac (loopback forwarder)
+Gemini.app reads `~/.gemini/config/mcp_config.json` (the same file `agy` uses) and skips any HTTP entry whose
+URL is not loopback (`McpServerRegistry: Skipping mcp_config.json entry with invalid HTTP URL`). The service
+listens on the WireGuard address, so a launchd agent, `com.cortexkit.vault-mcp-loopback`, relays raw bytes from
+`127.0.0.1:18765` to `10.44.0.10:8765`. It does no TLS, header rewriting or token handling: the caller still
+sends its own `Authorization` header and the service still enforces it.
+
+```json
+{ "mcpServers": { "vault": { "serverUrl": "http://127.0.0.1:18765/mcp",
+                              "headers": { "Authorization": "Bearer <VAULT_MCP_BEARER_TOKEN>" } } } }
+```
+
+- Source: `modules/remote-vault-mcp/loopback/` (`loopback-forward.py`, `com.cortexkit.vault-mcp-loopback.plist`).
+  The running copy is `~/.local/share/cortexkit/bin/vault-mcp-loopback-forward.py` (internal disk, so boot does
+  not depend on Topper2TB being mounted); the plist is in `~/Library/LaunchAgents/`. Log:
+  `~/.local/share/cortexkit/run/logs/vault-mcp-loopback.log`.
+- Rotating the token means updating this file's `Authorization` header too. It holds a credential, so keep it
+  mode 600. A stale header was found on 2026-12-03 (two rotations behind), which returns 401.
+- Do not also keep the stdio `aft` shim entry for AFT: `ck-subc-mcp` sends no preset, so its calls fail, and in
+  Gemini.app it exits during the handshake inside the app's sandbox. The `vault` entry already serves `aft_*`.
+
 ---
 
 ## 4. Primary Node Configuration & Management
