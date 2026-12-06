@@ -2,7 +2,7 @@
 
 Status: **Implemented, deployed, and live-verified.**
 
-This service exposes CortexKit's credential vault (`ck-claustrum`) and Agent File Tools (`ck-aft`) over private WireGuard mesh networks to in-cluster machines (e.g. `altos-worker-01`, `altos-worker-02`, cloud pods) and local agent CLIs (`agy`). It solves cross-machine credential access without raw OAuth refresh token copying, completely preventing token-reuse collisions, while simultaneously bridging all 24 published AFT tools with automatic `preset: "head"` injection over SubC.
+This service exposes CortexKit's credential vault (`ck-claustrum`) and Agent File Tools (`ck-aft`) over private WireGuard mesh networks to in-cluster machines (e.g. `altos-worker-01`, `altos-worker-02`, cloud pods) and local agent CLIs (`agy`). It solves cross-machine credential access without raw OAuth refresh token copying, completely preventing token-reuse collisions, while simultaneously bridging all 24 published AFT tools with automatic `preset: "head"` injection over SubC, plus `aft_set_project_root` for selecting another repository.
 
 ---
 
@@ -36,7 +36,7 @@ This service exposes CortexKit's credential vault (`ck-claustrum`) and Agent Fil
 
 ## 2. Tool Surface
 
-The server exposes 27 tools across two suites:
+The server exposes 28 tools across two suites:
 
 ### Suite A: Vault & Credential Tools
 | Tool | Signature | Purpose |
@@ -45,9 +45,31 @@ The server exposes 27 tools across two suites:
 | **`get_provider_token`** | `get_provider_token(provider, minTtlSeconds?)` | **Direct Token Dispenser**: Returns short-lived access token and remaining lifetime in seconds. |
 | **`call_api`** | `call_api(provider, endpoint, method, payload?, headers?)` | **Zero-Leak Proxy**: Executes authenticated request directly from the primary node. Client never sees the token. |
 
-### Suite B: AFT File Tools & Terminal Suite (24 Tools)
-All 24 tools from unmodified `ck-aft 0.65.0` are discovered dynamically and exposed as `aft_*` (`aft_read`, `aft_write`, `aft_edit`, `aft_glob`, `aft_grep`, `aft_search`, `aft_outline`, `aft_zoom`, `aft_inspect`, `aft_bash`, `aft_status`, etc.).
-On invocation, the server routes calls over an open SubC Channel 0 route with `preset: "head"` automatically injected, satisfying AFT 0.64+ invariants without forking AFT.
+### Suite B: AFT File Tools & Terminal Suite (24 AFT Tools + Root Selector)
+All AFT tools are discovered dynamically from the running `ck-aft` module and exposed as `aft_*` (`aft_read`, `aft_write`, `aft_edit`, `aft_glob`, `aft_grep`, `aft_search`, `aft_outline`, `aft_zoom`, `aft_inspect`, `aft_bash`, `aft_status`, etc.), plus the bridge tool `aft_set_project_root`.
+On invocation, the server routes calls over a cached SubC Channel 0 route for the selected project root, with `preset: "head"` automatically injected to satisfy AFT 0.64+ invariants without forking AFT.
+
+#### Choosing the AFT project root
+
+The AFT bridge starts with a default root from `AFT_PROJECT_ROOT` or `/Volumes/Topper2TB/Git/subconscious`.
+To work in another project, use one of these:
+
+1. **Per MCP session**: call `aft_set_project_root` once with an absolute path, then use `aft_read`,
+   `aft_inspect`, `aft_search`, `aft_callgraph`, `aft_edit`, etc. with project-relative paths.
+2. **Per call**: pass the optional `projectRoot` argument on any `aft_*` tool.
+3. **Service default**: set `AFT_PROJECT_ROOT` in the service environment before restarting.
+
+Pointing the root at the target project avoids AFT's outside-access gate for paths under that root. If
+`AFT_ALLOWED_ROOTS` is set (comma-separated absolute paths), requested roots must fall inside one of those
+directories. The bridge caches one SubC route per distinct root.
+
+```json
+{"name":"aft_set_project_root","arguments":{"projectRoot":"/Volumes/Topper2TB/Git/uc-studio"}}
+```
+
+After that, `aft_read` with `{"path":"README.md","limit":5}` reads
+`/Volumes/Topper2TB/Git/uc-studio/README.md`.
+
 ---
 
 ## 3. Worker Configuration
@@ -136,12 +158,12 @@ sends its own `Authorization` header and the service still enforces it.
   launchctl list | grep vault-mcp
   ```
 
-**Restart after any supervised module upgrade.** The AFT bridge opens one SubC route at startup and keeps the
-handle. When a module such as `aft` is drain-restarted by `ck upgrade`, that handle goes stale and tool calls fail
-with `StaleRouteHandleError: route handle (1, 1) is not live on the current connection`. Restart this service
-after the module upgrade completes so it re-opens routes against the current connection. The same applies to any
-daemon restart. A quick check is a `tools/call` of `aft_status`: it must report the running AFT version rather
-than a stale-handle error.
+**Restart after any supervised module upgrade.** The AFT bridge opens and caches one SubC route per project
+root (starting with the default root). When a module such as `aft` is drain-restarted by `ck upgrade`, those
+handles go stale and tool calls fail with `StaleRouteHandleError: route handle (1, 1) is not live on the
+current connection`. Restart this service after the module upgrade completes so it re-opens routes against
+the current connection. The same applies to any daemon restart. A quick check is a `tools/call` of
+`aft_status`: it must report the running AFT version rather than a stale-handle error.
 
 ---
 

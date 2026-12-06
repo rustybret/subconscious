@@ -246,6 +246,8 @@ describe("Remote Vault MCP Server Integration Tests", () => {
     expect(text).toContain("aft_status");
     expect(text).toContain("aft_glob");
     expect(text).toContain("aft_search");
+    expect(text).toContain("aft_set_project_root");
+    expect(text).toContain("projectRoot");
   });
 
   it("executes aft_status over SubC with preset: head", async () => {
@@ -299,5 +301,85 @@ describe("Remote Vault MCP Server Integration Tests", () => {
     const text = await res.text();
     expect(text).toContain("subconscious");
     expect(text).not.toContain("invalid_request");
+  });
+  it("executes aft_read with an explicit projectRoot override", async () => {
+    const res = await fetch(`${baseUrl}/mcp`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${testBearer}`,
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        "mcp-session-id": activeSessionId,
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 8,
+        method: "tools/call",
+        params: {
+          name: "aft_read",
+          arguments: {
+            projectRoot: "/Volumes/Topper2TB/Git/uc-studio",
+            path: "README.md",
+            limit: 5,
+          },
+        },
+      }),
+    });
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).toContain("Ultra Creative Studio");
+    expect(text).not.toContain("needs outside-access permission");
+  });
+
+  it("sets the AFT project root for subsequent tool calls in the session", async () => {
+    const setRes = await fetch(`${baseUrl}/mcp`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${testBearer}`,
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        "mcp-session-id": activeSessionId,
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 9,
+        method: "tools/call",
+        params: {
+          name: "aft_set_project_root",
+          arguments: {
+            projectRoot: "/Volumes/Topper2TB/Git/uc-studio",
+          },
+        },
+      }),
+    });
+    expect(setRes.status).toBe(200);
+    const setText = await setRes.text();
+    expect(setText).toContain("/Volumes/Topper2TB/Git/uc-studio");
+    expect(setText).not.toContain("needs outside-access permission");
+
+    const readRes = await fetch(`${baseUrl}/mcp`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${testBearer}`,
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        "mcp-session-id": activeSessionId,
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 10,
+        method: "tools/call",
+        params: {
+          name: "aft_read",
+          arguments: {
+            path: "README.md",
+            limit: 5,
+          },
+        },
+      }),
+    });
+    expect(readRes.status).toBe(200);
+    const readText = await readRes.text();
+    expect(readText).toContain("Ultra Creative Studio");
   });
 });

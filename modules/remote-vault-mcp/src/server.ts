@@ -10,7 +10,7 @@ import { z } from "zod";
 
 import { authenticateRequest, sendUnauthorized, validateBindInterface } from "./auth.js";
 import { VaultService } from "./claustrum.js";
-import { AftBridge } from "./aft.js";
+import { AftBridge, AFT_PROJECT_ROOT_ARG } from "./aft.js";
 
 export interface ServerOptions {
   host?: string;
@@ -20,6 +20,7 @@ export interface ServerOptions {
   allowLoopback?: boolean;
   vaultService?: VaultService;
   aftBridge?: AftBridge;
+  aftProjectRoot?: string;
   enableAft?: boolean;
 }
 
@@ -161,6 +162,43 @@ export function createVaultMcpServer(vault: VaultService, aft?: AftBridge): McpS
   );
   // AFT Tools Bridge
   if (aft) {
+    let currentProjectRoot = aft.getProjectRoot();
+
+    server.tool(
+      "aft_set_project_root",
+      "Set the project root used by subsequent AFT tool calls in this MCP session. Use an absolute path.",
+      {
+        projectRoot: z
+          .string()
+          .describe("Absolute project root path, for example /Volumes/Topper2TB/Git/uc-studio"),
+      },
+      async ({ projectRoot }) => {
+        try {
+          const resolved = await aft.resolveProjectRoot(projectRoot);
+          const reply: any = await aft.invokeTool("status", {}, resolved);
+          if (reply?.isError) {
+            return {
+              isError: true,
+              content:
+                reply.content || [{ type: "text", text: JSON.stringify(reply, null, 2) }],
+            };
+          }
+          currentProjectRoot = resolved;
+          return {
+            content:
+              reply.content || [{ type: "text", text: JSON.stringify(reply, null, 2) }],
+          };
+        } catch (err) {
+          return {
+            isError: true,
+            content: [
+              { type: "text", text: `Failed to set AFT project root: ${String(err)}` },
+            ],
+          };
+        }
+      }
+    );
+
     for (const tool of aft.getTools()) {
       const toolName = `aft_${tool.name}`;
       const shape = jsonSchemaToZodShape(tool.schema);
@@ -170,15 +208,25 @@ export function createVaultMcpServer(vault: VaultService, aft?: AftBridge): McpS
         shape,
         async (args: any) => {
           try {
-            const reply: any = await aft.invokeTool(tool.name, args || {});
+            const { [AFT_PROJECT_ROOT_ARG]: projectRoot, ...toolArgs } = args || {};
+            const reply: any = await aft.invokeTool(
+              tool.name,
+              toolArgs,
+              typeof projectRoot === "string" && projectRoot.length > 0
+                ? projectRoot
+                : currentProjectRoot
+            );
             return {
               isError: Boolean(reply.isError),
-              content: reply.content || [{ type: "text", text: JSON.stringify(reply, null, 2) }],
+              content:
+                reply.content || [{ type: "text", text: JSON.stringify(reply, null, 2) }],
             };
           } catch (err) {
             return {
               isError: true,
-              content: [{ type: "text", text: `AFT tool "${tool.name}" failed: ${String(err)}` }],
+              content: [
+                { type: "text", text: `AFT tool "${tool.name}" failed: ${String(err)}` },
+              ],
             };
           }
         }
@@ -215,9 +263,11 @@ export async function startServer(options: ServerOptions = {}): Promise<{
   let aft: AftBridge | undefined = options.aftBridge;
   if (!aft && options.enableAft !== false) {
     try {
-      aft = new AftBridge();
+      aft = new AftBridge({ projectRoot: options.aftProjectRoot });
       await aft.init();
-      console.log(`AFT bridge active: exposed ${aft.getTools().length} tools over SubC with preset: head.`);
+      console.log(
+        `AFT bridge active at ${aft.getProjectRoot()}: exposed ${aft.getTools().length} tools over SubC with preset: head.`
+      );
     } catch (err) {
       console.warn(`AFT bridge initialization skipped: ${String(err)}`);
       aft = undefined;
