@@ -13,3 +13,6 @@
 [submodule "submodules/insula"]
 	path = submodules/insula
 	url = https://github.com/cortexkit/insula.git
+[submodule "submodules/broca"]
+	path = submodules/broca
+	url = https://github.com/cortexkit/broca.git

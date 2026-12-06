@@ -14,17 +14,18 @@ Never hand-place these: `ck setup` refuses binaries it did not install.
 | --- | --- | --- |
 | `ck-subc`, `ck`, `ck-subc-mcp` | 0.21.3 (`subc-core-v0.21.3`; `ck-subc-mcp` reports 0.2.2) | Cut over 2026-11-11; `ck` re-placed by `ck upgrade` 2026-11-12 so setup records it. `ck upgrade --check` reports everything up to date. |
 | `ck-claustrum`, `ck-auth` | 0.3.0 (`119f56b2`) | Installed 2026-11-12 with `ck setup claustrum --key-path ~/.config/cortexkit/claustrum.key` (key file custody unchanged). Vault schema 18 -> 32; 0.3.0 mints `kem:secret-deposit:1`. Audit chain intact, stranded 0. Pre-upgrade copy: `~/.local/state/setup-migration-20261111-203127/claustrum-pre-0.3.0/`. |
-| `ck-insula` | 0.4.4 | Replaced our 0.1.1 source build 2026-11-12; upgraded 0.3.1 -> 0.4.0 by `ck upgrade` 2026-11-22, then 0.4.0 -> 0.4.4 on 2026-11-27. Reads logins from the vault: grants `reserved:insula` read on categories `llm-provider` and `browser-session`. |
-| `ck-aft` | 0.68.1 (module binary); plugin `@cortexkit/aft-opencode@0.67.1` | Plugin spec corrected from `cortexkit/aft@0.66.0` on 2026-11-21. Module upgraded 0.66.0 -> 0.67.1 -> 0.68.1 by `ck upgrade` through 2026-11-27; `ck upgrade` does not rewrite the npm plugin spec. Runs at the daemon's default 12 s route.bind relay timeout. |
+| `ck-insula` | 0.5.1 | Replaced our 0.1.1 source build 2026-11-12; upgraded through 0.4.4 -> 0.5.0 -> 0.5.1 by `ck upgrade` (2026-12-05). Reads logins from the vault: grants `reserved:insula` read on categories `llm-provider` and `browser-session`. |
+| `ck-aft` | 0.68.1 (module binary; `0.69.0` available via `ck upgrade`); plugin `@cortexkit/aft-opencode@0.67.1` | Plugin spec corrected from `cortexkit/aft@0.66.0` on 2026-11-21. Module upgraded 0.66.0 -> 0.67.1 -> 0.68.1 by `ck upgrade` through 2026-11-27; `ck upgrade` does not rewrite the npm plugin spec. Runs at the daemon's default 12 s route.bind relay timeout. |
 | `ck-synapse` (+ `opctl`, workers) | 0.1.0-alpha.2 | Reinstalled from the release 2026-11-12 (the previous binaries were not the release bytes). |
 
 ## Built by us (no upstream release)
 
 | Module | Version | Source |
 | --- | --- | --- |
-| `ck-entorhinal` | 0.1.46 (`84677e1`) | `submodules/entorhinal`, unmodified upstream. The submodule pointer is ahead of the deployed build. |
-| `ck-fusiform`, `ck-models` | 0.1.0 | `submodules/fusiform` (`ck models` CLI). |
-| `ck-astrocyte` | 0.1.0 | `submodules/astrocyte` (AI usage and spend ledger). |
+| `ck-broca`, `broca-session` | 0.4.192 (`032ed2e`) | `submodules/broca` (crash-durable LLM runner). Added 2026-12-05 (`reserved: true`; grants `reserved:broca` `read` + `list` on `llm-provider`); requires Rust 1.96+ (`rustc 1.100.1`). |
+| `ck-entorhinal` | 0.1.75 (`80d9f93`) | `submodules/entorhinal`, unmodified upstream. Rebuilt and deployed 2026-12-05 (`ck-projects`, `ck-workspaces`, `ck-agents`, `ck-roles` shims in `~/.local/bin/`). |
+| `ck-fusiform`, `ck-models` | 0.1.0 (`fa57b15`, schema `0.95.0`) | `submodules/fusiform` (`ck models` CLI). Rebuilt and deployed 2026-12-05. |
+| `ck-astrocyte` (+ `spend_drive`) | 0.1.0 (`e5b90f2`) | `submodules/astrocyte` (AI usage and spend ledger). Rebuilt and deployed 2026-12-05. |
 | `ck-uc-discussions` | source and deployed 0.2.0-alpha.1 (Arcus-published 0.1.2, pkg `uc-discussions` seq 3) | `modules/uc-discussions/`, deployed at `~/.local/bin/ck-uc-discussions` (sha256 `b2fd43db...`) since 2026-11-22. S1 adds the author-membership check and `discussions.capabilities`; built locally from `c5a329d8` and not yet re-packaged for Arcus. Also attached (darwin-arm64 binary + `SHA256SUMS`, same sha256) to GitHub prerelease `uc-discussions-v0.2.0-alpha.1` on 2026-12-01 for uc-studio, which cannot pull via Arcus. |
 
 ## Retired
