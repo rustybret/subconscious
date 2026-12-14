@@ -1,8 +1,8 @@
 # Fleet module sources
 
 What runs under the local `ck-subc`, where each binary comes from, and who builds it. Update this
-file in the same commit that changes a module's source. Verified 2026-12-10 (`ck module list`, `ck catalog`,
-`ck upgrade --check`; everything up to date).
+file in the same commit that changes a module's source. Verified 2026-12-14 (`ck module list`, `ck catalog`,
+`ck health`, `ck upgrade --check`).
 
 ## Setup-managed (CortexKit official releases)
 
@@ -12,20 +12,20 @@ Never hand-place these: `ck setup` refuses binaries it did not install.
 
 | Module | Version | Notes |
 | --- | --- | --- |
-| `ck-subc`, `ck`, `ck-subc-mcp` | 0.24.99 (`subc-core-v0.24.99`; daemon 0.58.3; `ck-subc-mcp` reports 0.2.33) | Upgraded 2026-12-10 from 0.21.3 after bootstrapping `ck` 0.24.99. `ck upgrade --check` reports everything up to date. |
-| `ck-claustrum`, `ck-auth` | 0.4.0 (`e93b487`) | Upgraded 2026-12-10 by `ck upgrade` from 0.3.0; key path unchanged (`~/.config/cortexkit/claustrum.key`). |
-| `ck-insula` | 0.6.0 | Upgraded 2026-12-10 by `ck upgrade` from 0.5.3. Reads logins from the vault: grants `reserved:insula` read on categories `llm-provider` and `browser-session`. |
-| `ck-aft` | 0.72.0; plugin `@cortexkit/aft-opencode@0.72.0` | Upgraded 2026-12-10 by `ck upgrade` from 0.68.1; `ck upgrade` does not rewrite the npm plugin spec. Restarted 2026-12-10. |
+| `ck-subc`, `ck`, `ck-subc-mcp` | 0.24.99 (`subc-core-v0.24.99`; daemon 0.58.3; `ck-subc-mcp` reports 0.2.33) | Upgraded 2026-12-10 from 0.21.3 after bootstrapping `ck` 0.24.99. `ck upgrade --check` now lists `ck-claustrum`/`ck-auth` 0.5.0, which require core 0.24.123 and cannot install on 0.24.99. |
+| `ck-claustrum`, `ck-auth` | 0.4.0 (`e93b487`) | Upgraded 2026-12-10 by `ck upgrade` from 0.3.0; key path unchanged (`~/.config/cortexkit/claustrum.key`). 0.5.0 is refused until CortexKit 0.24.123 is released. |
+| `ck-insula` | 0.7.0 | Upgraded by `ck upgrade` from 0.5.3. Reads logins from the vault: grants `reserved:insula` read on categories `llm-provider` and `browser-session`. |
+| `ck-aft` | 0.73.3; plugin `@cortexkit/aft-opencode@0.73.3` | Upgraded by `ck upgrade` from 0.68.1; `ck upgrade` does not rewrite the npm plugin spec. Plugin pins updated manually in `opencode.json` and `tui.json`. |
 | `ck-synapse` (+ `opctl`, workers) | 0.1.0-alpha.2 | Reinstalled from the release 2026-11-12 (the previous binaries were not the release bytes). |
 
 ## Built by us (no upstream release)
 
 | Module | Version | Source |
 | --- | --- | --- |
-| `ck-broca`, `broca-session` | 0.4.211 (`de879e0`) | `submodules/broca` (crash-durable LLM runner). Rebuilt and deployed 2026-12-10; requires_core 0.24.99; requires Rust 1.96+ (`rustc 1.100.1`). Added 2026-12-05 (`reserved: true`; grants `reserved:broca` `read` + `list` on `llm-provider`). |
-| `ck-entorhinal` | 0.1.129 (`5afef5a`) | `submodules/entorhinal`, unmodified upstream. Rebuilt and deployed 2026-12-10 (`ck-projects`, `ck-workspaces`, `ck-agents`, `ck-roles` shims in `~/.local/bin/`). |
-| `ck-fusiform`, `ck-models` | 0.1.0 (`886bfbb`, schema `0.95.0`) | `submodules/fusiform` (`ck models` CLI). Rebuilt and deployed 2026-12-10. |
-| `ck-astrocyte` (+ `spend_drive`) | 0.1.0 (`fded572`) | `submodules/astrocyte` (AI usage and spend ledger). Rebuilt and deployed 2026-12-10; requires_core 0.24.99. |
+| `ck-broca`, `broca-session` | 0.4.238 (`4c75058`) | `submodules/broca` (crash-durable LLM runner). Rebuilt and deployed 2026-12-14; requires_core 0.24.99; requires Rust 1.96+ (`rustc 1.100.1`). Added 2026-12-05 (`reserved: true`; grants `reserved:broca` `read` + `list` on `llm-provider`). |
+| `ck-entorhinal` | 0.1.141 (`bd46eb5`) | `submodules/entorhinal`, unmodified upstream. Rebuilt and deployed 2026-12-14 (`ck-projects`, `ck-workspaces`, `ck-agents`, `ck-roles` shims in `~/.local/bin/`). |
+| `ck-fusiform`, `ck-models` | 0.1.0 (`0f7c210`, schema `0.102.0`) | `submodules/fusiform` (`ck models` CLI), built at `fusiform-protocol-v0.102.0`. Rebuilt and deployed 2026-12-14. |
+| `ck-astrocyte` (+ `spend_drive`) | 0.1.0 (`078d505`) | `submodules/astrocyte` (AI usage and spend ledger). Rebuilt and deployed 2026-12-14; requires_core 0.24.99. The claude-code producer quarantined 523 conflicting deliveries; health recovered after the drain. |
 | `ck-uc-discussions` | source and deployed 0.2.0-alpha.1 (Arcus-published 0.1.2, pkg `uc-discussions` seq 3) | `modules/uc-discussions/`, deployed at `~/.local/bin/ck-uc-discussions` (sha256 `b2fd43db...`) since 2026-11-22. S1 adds the author-membership check and `discussions.capabilities`; built locally from `c5a329d8` and not yet re-packaged for Arcus. Also attached (darwin-arm64 binary + `SHA256SUMS`, same sha256) to GitHub prerelease `uc-discussions-v0.2.0-alpha.1` on 2026-12-01 for uc-studio, which cannot pull via Arcus. |
 
 ## Retired
