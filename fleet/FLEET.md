@@ -1,7 +1,7 @@
 # Fleet module sources
 
 What runs under the local `ck-subc`, where each binary comes from, and who builds it. Update this
-file in the same commit that changes a module's source. Verified 2026-12-14 (`ck module list`, `ck catalog`,
+file in the same commit that changes a module's source. Verified 2026-12-15 (`ck module list`, `ck catalog`,
 `ck health`, `ck upgrade --check`).
 
 ## Setup-managed (CortexKit official releases)
@@ -22,8 +22,8 @@ Never hand-place these: `ck setup` refuses binaries it did not install.
 
 | Module | Version | Source |
 | --- | --- | --- |
-| `ck-broca`, `broca-session` | 0.4.238 (`4c75058`) | `submodules/broca` (crash-durable LLM runner). Rebuilt and deployed 2026-12-14; requires_core 0.24.99; requires Rust 1.96+ (`rustc 1.100.1`). Added 2026-12-05 (`reserved: true`; grants `reserved:broca` `read` + `list` on `llm-provider`). |
-| `ck-entorhinal` | 0.1.141 (`bd46eb5`) | `submodules/entorhinal`, unmodified upstream. Rebuilt and deployed 2026-12-14 (`ck-projects`, `ck-workspaces`, `ck-agents`, `ck-roles` shims in `~/.local/bin/`). |
+| `ck-broca`, `broca-session` | 0.4.244 (`3f27e0c`) | `submodules/broca` (crash-durable LLM runner). Rebuilt and deployed 2026-12-15; requires_core 0.24.99; requires Rust 1.96+ (`rustc 1.100.1`). Added 2026-12-05 (`reserved: true`; grants `reserved:broca` `read` + `list` on `llm-provider`). |
+| `ck-entorhinal` | 0.1.146 (`7bc5734`) | `submodules/entorhinal`, unmodified upstream. Rebuilt and deployed 2026-12-15 (`ck-projects`, `ck-workspaces`, `ck-agents`, `ck-roles` shims in `~/.local/bin/`). |
 | `ck-fusiform`, `ck-models` | 0.1.0 (`0f7c210`, schema `0.102.0`) | `submodules/fusiform` (`ck models` CLI), built at `fusiform-protocol-v0.102.0`. Rebuilt and deployed 2026-12-14. |
 | `ck-astrocyte` (+ `spend_drive`) | 0.1.0 (`078d505`) | `submodules/astrocyte` (AI usage and spend ledger). Rebuilt and deployed 2026-12-14; requires_core 0.24.99. The claude-code producer quarantined 523 conflicting deliveries; health recovered after the drain. |
 | `ck-uc-discussions` | source and deployed 0.2.0-alpha.1 (Arcus-published 0.1.2, pkg `uc-discussions` seq 3) | `modules/uc-discussions/`, deployed at `~/.local/bin/ck-uc-discussions` (sha256 `b2fd43db...`) since 2026-11-22. S1 adds the author-membership check and `discussions.capabilities`; built locally from `c5a329d8` and not yet re-packaged for Arcus. Also attached (darwin-arm64 binary + `SHA256SUMS`, same sha256) to GitHub prerelease `uc-discussions-v0.2.0-alpha.1` on 2026-12-01 for uc-studio, which cannot pull via Arcus. |
