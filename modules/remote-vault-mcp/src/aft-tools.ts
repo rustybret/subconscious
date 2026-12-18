@@ -1,0 +1,130 @@
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
+
+import { AftBridge, AFT_PROJECT_ROOT_ARG } from "./aft.js";
+import { createHarnessGuardsFromEnv, type HarnessGuards } from "./harness-guards.js";
+
+function jsonSchemaToZodShape(schema: any): Record<string, z.ZodTypeAny> {
+  if (!schema || typeof schema !== "object" || !schema.properties) {
+    return {};
+  }
+  const shape: Record<string, z.ZodTypeAny> = {};
+  const required = new Set(Array.isArray(schema.required) ? schema.required : []);
+
+  for (const [key, prop] of Object.entries<any>(schema.properties)) {
+    let field: z.ZodTypeAny;
+    if (prop.type === "string") field = z.string();
+    else if (prop.type === "number" || prop.type === "integer") field = z.number();
+    else if (prop.type === "boolean") field = z.boolean();
+    else if (prop.type === "array") field = z.array(z.any());
+    else field = z.any();
+
+    if (prop.description) field = field.describe(prop.description);
+    if (!required.has(key)) field = field.optional();
+    shape[key] = field;
+  }
+  return shape;
+}
+
+export function registerAftTools(
+  server: McpServer,
+  aft: AftBridge,
+  guards: HarnessGuards = createHarnessGuardsFromEnv()
+): void {
+  let currentProjectRoot = aft.getProjectRoot();
+
+  server.tool(
+    "aft_set_project_root",
+    "Set the project root used by subsequent AFT tool calls in this MCP session. Use an absolute path.",
+    {
+      projectRoot: z
+        .string()
+        .describe("Absolute project root path, for example /Volumes/Topper2TB/Git/uc-studio"),
+    },
+    async ({ projectRoot }) => {
+      try {
+        const resolved = await aft.resolveProjectRoot(projectRoot);
+        const reply: any = await aft.invokeTool("status", {}, resolved);
+        if (reply?.isError) {
+          return {
+            isError: true,
+            content:
+              reply.content || [{ type: "text", text: JSON.stringify(reply, null, 2) }],
+          };
+        }
+        currentProjectRoot = resolved;
+        return {
+          content:
+            reply.content || [{ type: "text", text: JSON.stringify(reply, null, 2) }],
+        };
+      } catch (err) {
+        return {
+          isError: true,
+          content: [
+            { type: "text", text: `Failed to set AFT project root: ${String(err)}` },
+          ],
+        };
+      }
+    }
+  );
+
+  for (const tool of aft.getTools()) {
+    const toolName = `aft_${tool.name}`;
+    const shape = jsonSchemaToZodShape(tool.schema);
+    server.tool(
+      toolName,
+      tool.description,
+      shape,
+      async (args: any) => {
+        try {
+          const { [AFT_PROJECT_ROOT_ARG]: projectRoot, ...toolArgs } = args || {};
+          const effectiveRoot =
+            typeof projectRoot === "string" && projectRoot.length > 0
+              ? projectRoot
+              : currentProjectRoot;
+          const guardDecision = guards.checkBeforeTool({
+            toolName: tool.name,
+            toolArgs,
+            projectRoot: effectiveRoot,
+          });
+          if (guardDecision.kind === "deny") {
+            return {
+              isError: true,
+              content: [{ type: "text", text: guardDecision.reason }],
+            };
+          }
+          const reply: any = await aft.invokeTool(tool.name, toolArgs, effectiveRoot);
+          const rawContent =
+            reply.content || [{ type: "text", text: JSON.stringify(reply, null, 2) }];
+          const content = guards.transformAfterTool({
+            toolName: tool.name,
+            toolArgs,
+            projectRoot: effectiveRoot,
+            isError: Boolean(reply.isError),
+            content: rawContent,
+          });
+          return {
+            isError: Boolean(reply.isError),
+            content,
+          };
+        } catch (err) {
+          return {
+            isError: true,
+            content: [
+              { type: "text", text: `AFT tool "${tool.name}" failed: ${String(err)}` },
+            ],
+          };
+        }
+      }
+    );
+  }
+}
+
+export function createAftOnlyMcpServer(aft: AftBridge): McpServer {
+  const server = new McpServer({
+    name: "cortexkit-aft",
+    version: "0.1.0",
+  });
+  registerAftTools(server, aft);
+  return server;
+}
