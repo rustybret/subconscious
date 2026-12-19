@@ -4,6 +4,7 @@ import { z } from "zod";
 import { AftBridge, AFT_PROJECT_ROOT_ARG } from "./aft.js";
 import { createAftLifecycleFromEnv, type AftLifecycle } from "./aft-lifecycle.js";
 import { createHarnessGuardsFromEnv, type HarnessGuards } from "./harness-guards.js";
+import { registerMagicContextTools } from "./mc-tools.js";
 
 function jsonSchemaToZodShape(schema: any): Record<string, z.ZodTypeAny> {
   if (!schema || typeof schema !== "object" || !schema.properties) {
@@ -146,5 +147,15 @@ export function createAftOnlyMcpServer(aft: AftBridge): McpServer {
     version: "0.1.0",
   });
   registerAftTools(server, aft);
+  if (process.env.MAGIC_CONTEXT_MCP !== "0") {
+    const mcStore = registerMagicContextTools(server, {
+      getDefaultProjectRoot: () => aft.getProjectRoot(),
+    });
+    if (typeof aft.registerCleanup === "function") {
+      aft.registerCleanup(async () => {
+        mcStore.close();
+      });
+    }
+  }
   return server;
 }

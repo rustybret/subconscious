@@ -10,7 +10,9 @@ import { z } from "zod";
 
 import { authenticateRequest, sendUnauthorized, validateBindInterface } from "./auth.js";
 import { VaultService } from "./claustrum.js";
-import { AftBridge, AFT_PROJECT_ROOT_ARG } from "./aft.js";
+import { AftBridge } from "./aft.js";
+import { registerAftTools } from "./aft-tools.js";
+import { registerMagicContextTools } from "./mc-tools.js";
 
 export interface ServerOptions {
   host?: string;
@@ -24,27 +26,6 @@ export interface ServerOptions {
   enableAft?: boolean;
 }
 
-function jsonSchemaToZodShape(schema: any): Record<string, z.ZodTypeAny> {
-  if (!schema || typeof schema !== "object" || !schema.properties) {
-    return {};
-  }
-  const shape: Record<string, z.ZodTypeAny> = {};
-  const required = new Set(Array.isArray(schema.required) ? schema.required : []);
-
-  for (const [key, prop] of Object.entries<any>(schema.properties)) {
-    let field: z.ZodTypeAny;
-    if (prop.type === "string") field = z.string();
-    else if (prop.type === "number" || prop.type === "integer") field = z.number();
-    else if (prop.type === "boolean") field = z.boolean();
-    else if (prop.type === "array") field = z.array(z.any());
-    else field = z.any();
-
-    if (prop.description) field = field.describe(prop.description);
-    if (!required.has(key)) field = field.optional();
-    shape[key] = field;
-  }
-  return shape;
-}
 
 export async function loadBearerToken(envFile?: string): Promise<string> {
   if (process.env.VAULT_MCP_BEARER_TOKEN) {
@@ -162,75 +143,16 @@ export function createVaultMcpServer(vault: VaultService, aft?: AftBridge): McpS
   );
   // AFT Tools Bridge
   if (aft) {
-    let currentProjectRoot = aft.getProjectRoot();
-
-    server.tool(
-      "aft_set_project_root",
-      "Set the project root used by subsequent AFT tool calls in this MCP session. Use an absolute path.",
-      {
-        projectRoot: z
-          .string()
-          .describe("Absolute project root path, for example /Volumes/Topper2TB/Git/uc-studio"),
-      },
-      async ({ projectRoot }) => {
-        try {
-          const resolved = await aft.resolveProjectRoot(projectRoot);
-          const reply: any = await aft.invokeTool("status", {}, resolved);
-          if (reply?.isError) {
-            return {
-              isError: true,
-              content:
-                reply.content || [{ type: "text", text: JSON.stringify(reply, null, 2) }],
-            };
-          }
-          currentProjectRoot = resolved;
-          return {
-            content:
-              reply.content || [{ type: "text", text: JSON.stringify(reply, null, 2) }],
-          };
-        } catch (err) {
-          return {
-            isError: true,
-            content: [
-              { type: "text", text: `Failed to set AFT project root: ${String(err)}` },
-            ],
-          };
-        }
-      }
-    );
-
-    for (const tool of aft.getTools()) {
-      const toolName = `aft_${tool.name}`;
-      const shape = jsonSchemaToZodShape(tool.schema);
-      server.tool(
-        toolName,
-        tool.description,
-        shape,
-        async (args: any) => {
-          try {
-            const { [AFT_PROJECT_ROOT_ARG]: projectRoot, ...toolArgs } = args || {};
-            const reply: any = await aft.invokeTool(
-              tool.name,
-              toolArgs,
-              typeof projectRoot === "string" && projectRoot.length > 0
-                ? projectRoot
-                : currentProjectRoot
-            );
-            return {
-              isError: Boolean(reply.isError),
-              content:
-                reply.content || [{ type: "text", text: JSON.stringify(reply, null, 2) }],
-            };
-          } catch (err) {
-            return {
-              isError: true,
-              content: [
-                { type: "text", text: `AFT tool "${tool.name}" failed: ${String(err)}` },
-              ],
-            };
-          }
-        }
-      );
+    registerAftTools(server, aft);
+  }
+  if (process.env.MAGIC_CONTEXT_MCP !== "0") {
+    const mcStore = registerMagicContextTools(server, {
+      getDefaultProjectRoot: () => aft?.getProjectRoot(),
+    });
+    if (aft && typeof aft.registerCleanup === "function") {
+      aft.registerCleanup(async () => {
+        mcStore.close();
+      });
     }
   }
 
