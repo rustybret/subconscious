@@ -26,6 +26,7 @@ export class AftBridge {
   private projectRoot: string;
   private allowedRoots: string[];
   private tools: AftToolDefinition[] = [];
+  private cleanupHooks: Array<() => Promise<void>> = [];
 
   constructor(config: AftBridgeConfig = {}) {
     const uid = typeof process.getuid === "function" ? process.getuid() : 501;
@@ -167,7 +168,19 @@ export class AftBridge {
     return await this.subc.request(route, payload);
   }
 
+  public registerCleanup(hook: () => Promise<void>): void {
+    this.cleanupHooks.push(hook);
+  }
+
   public async close(): Promise<void> {
+    const hooks = this.cleanupHooks.splice(0, this.cleanupHooks.length);
+    for (const hook of hooks) {
+      try {
+        await hook();
+      } catch (err) {
+        if (!(err instanceof Error)) throw err;
+      }
+    }
     if (this.subc) {
       this.subc.close();
       this.subc = null;

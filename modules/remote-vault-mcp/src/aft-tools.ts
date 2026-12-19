@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
 import { AftBridge, AFT_PROJECT_ROOT_ARG } from "./aft.js";
+import { createAftLifecycleFromEnv, type AftLifecycle } from "./aft-lifecycle.js";
 import { createHarnessGuardsFromEnv, type HarnessGuards } from "./harness-guards.js";
 
 function jsonSchemaToZodShape(schema: any): Record<string, z.ZodTypeAny> {
@@ -26,12 +27,24 @@ function jsonSchemaToZodShape(schema: any): Record<string, z.ZodTypeAny> {
   return shape;
 }
 
+export interface RegisterAftToolsOptions {
+  readonly guards?: HarnessGuards;
+  readonly lifecycle?: AftLifecycle;
+}
+
 export function registerAftTools(
   server: McpServer,
   aft: AftBridge,
-  guards: HarnessGuards = createHarnessGuardsFromEnv()
+  options: RegisterAftToolsOptions = {}
 ): void {
+  const guards = options.guards ?? createHarnessGuardsFromEnv();
+  const lifecycle =
+    options.lifecycle ??
+    createAftLifecycleFromEnv((name, args, root) => aft.invokeTool(name, { ...args }, root));
   let currentProjectRoot = aft.getProjectRoot();
+  if (typeof aft.registerCleanup === "function") {
+    aft.registerCleanup(() => lifecycle.cleanup());
+  }
 
   server.tool(
     "aft_set_project_root",
@@ -96,12 +109,19 @@ export function registerAftTools(
           const reply: any = await aft.invokeTool(tool.name, toolArgs, effectiveRoot);
           const rawContent =
             reply.content || [{ type: "text", text: JSON.stringify(reply, null, 2) }];
-          const content = guards.transformAfterTool({
+          const guardedContent = guards.transformAfterTool({
             toolName: tool.name,
             toolArgs,
             projectRoot: effectiveRoot,
             isError: Boolean(reply.isError),
             content: rawContent,
+          });
+          const content = await lifecycle.afterTool({
+            toolName: tool.name,
+            toolArgs,
+            projectRoot: effectiveRoot,
+            isError: Boolean(reply.isError),
+            content: guardedContent,
           });
           return {
             isError: Boolean(reply.isError),
