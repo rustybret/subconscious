@@ -126,6 +126,16 @@ function seedMagicContextSchema(dbPath: string): void {
       tasks_succeeded INTEGER NOT NULL DEFAULT 0,
       tasks_failed INTEGER NOT NULL DEFAULT 0
     );
+
+    CREATE TABLE IF NOT EXISTS git_commits (
+      sha TEXT PRIMARY KEY,
+      project_path TEXT NOT NULL,
+      short_sha TEXT NOT NULL,
+      message TEXT NOT NULL,
+      author TEXT,
+      committed_at INTEGER NOT NULL,
+      indexed_at INTEGER NOT NULL
+    );
   `);
   db.close();
 }
@@ -321,15 +331,31 @@ describe("MagicContextStore CRUD, search, expand, and bootstrap", () => {
     db.query(
       "INSERT INTO message_history_fts (session_id, message_ordinal, message_id, role, content) VALUES (?, ?, ?, ?, ?)"
     ).run("sess-agy-1", 1, "m1", "user", "Let us debug the WireGuard tunnel.");
+    db.query(
+      "INSERT INTO git_commits (sha, project_path, short_sha, message, author, committed_at, indexed_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+    ).run(
+      "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+      projectId,
+      "a1b2c3d",
+      "fix(mesh): tune WireGuard keepalive interval",
+      "dev@example.com",
+      now,
+      now
+    );
     db.close();
 
     const allHits = store.search(projectId, { query: "WireGuard", limit: 10 });
     expect(allHits.results.map((r) => r.source).sort()).toEqual([
+      "git_commit",
       "memory",
       "message",
       "note",
       "primer",
     ]);
+    const commitHit = allHits.results.find((r) => r.source === "git_commit");
+    expect(commitHit?.id).toBe("a1b2c3d4e5f6");
+    expect(commitHit?.title).toBe("a1b2c3d");
+    expect(commitHit?.snippet).toBe("fix(mesh): tune WireGuard keepalive interval");
 
     const memoryOnly = store.search(projectId, {
       query: "WireGuard",

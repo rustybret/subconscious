@@ -95,13 +95,22 @@ export function searchMagicContext(
 
   if (sources.includes("git_commit") && tableExists(db, "git_commits")) {
     const rows = db
-      .query<{ sha: string; subject: string; committed_at: number | null }, [string, string, number]>(
-        "SELECT sha, subject, committed_at FROM git_commits WHERE project_path = ? AND subject LIKE ? ORDER BY committed_at DESC LIMIT ?"
+      .query<
+        { readonly sha: string; readonly short_sha: string; readonly message: string; readonly committed_at: number | null },
+        [string, string, number]
+      >(
+        "SELECT sha, short_sha, message, committed_at FROM git_commits WHERE project_path = ? AND message LIKE ? ORDER BY committed_at DESC LIMIT ?"
       )
       .all(projectIdentity, likePattern, limit);
     for (const r of rows) {
       if (withinDateBounds(r.committed_at, fromMs, toMs)) {
-        hits.push({ source: "git_commit", id: r.sha.slice(0, 12), title: r.sha.slice(0, 8), snippet: r.subject, timestampMs: r.committed_at });
+        hits.push({
+          source: "git_commit",
+          id: r.sha.slice(0, 12),
+          title: r.short_sha || r.sha.slice(0, 8),
+          snippet: r.message,
+          timestampMs: r.committed_at,
+        });
       }
     }
   }
