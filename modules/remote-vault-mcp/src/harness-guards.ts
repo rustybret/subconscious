@@ -79,7 +79,7 @@ function resolveCanonicalTarget(rawPath: unknown, projectRoot: string): string |
   }
 }
 
-function redactSecrets(text: string): string {
+export function redactSecrets(text: string): string {
   let current = text;
   for (const [pattern, replacement] of SECRET_PATTERNS) {
     current = current.replace(pattern, replacement);

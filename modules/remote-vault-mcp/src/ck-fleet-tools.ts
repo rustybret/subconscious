@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { redactSecrets } from "./harness-guards.js";
 
 export interface FleetSubcLike {
   catalogList(): Promise<unknown>;
@@ -172,7 +173,15 @@ export function registerCortexKitFleetTools(
         .describe("Optional absolute project root for route binding"),
     },
     async ({ module_id, tool_name, arguments: toolArgs, projectRoot }) => {
-      if (module_id.trim().toLowerCase() === "aft") {
+      const normalizedModuleId = module_id.trim().toLowerCase();
+      const normalizedToolName = tool_name.trim();
+      if (!normalizedModuleId || !normalizedToolName) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: "Both module_id and tool_name must be non-empty." }],
+        };
+      }
+      if (normalizedModuleId === "aft") {
         return {
           isError: true,
           content: [
@@ -192,17 +201,18 @@ export function registerCortexKitFleetTools(
         };
       }
 
+      let cacheKey: string | undefined;
       try {
         const root = await host.resolveProjectRoot(projectRoot);
-        const cacheKey = `${module_id}::${root}`;
+        cacheKey = `${normalizedModuleId}::${root}`;
         let route = routeCache.get(cacheKey);
         if (!route) {
           const suffix = createHash("sha256").update(cacheKey).digest("hex").slice(0, 12);
           route = await subc.routeOpen(
-            { kind: "tool_provider", module_id },
+            { kind: "tool_provider", module_id: normalizedModuleId },
             {
               harness: "opencode",
-              session: `remote-vault-mcp-${module_id}-${suffix}`,
+              session: `remote-vault-mcp-${normalizedModuleId}-${suffix}`,
               project_root: root,
             }
           );
@@ -210,19 +220,20 @@ export function registerCortexKitFleetTools(
         }
 
         const response = await subc.request(route, {
-          name: tool_name,
+          name: normalizedToolName,
           arguments: toolArgs ?? {},
         });
         return {
-          content: [{ type: "text", text: formatResultText(response) }],
+          content: [{ type: "text", text: redactSecrets(formatResultText(response)) }],
         };
       } catch (err) {
+        if (cacheKey) routeCache.delete(cacheKey);
         return {
           isError: true,
           content: [
             {
               type: "text",
-              text: `CortexKit tool ${module_id}/${tool_name} failed: ${String(err)}`,
+              text: `CortexKit tool ${normalizedModuleId}/${normalizedToolName} failed: ${redactSecrets(String(err))}`,
             },
           ],
         };

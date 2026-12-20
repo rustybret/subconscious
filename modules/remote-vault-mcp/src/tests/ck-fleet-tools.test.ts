@@ -196,6 +196,100 @@ describe("CortexKit fleet MCP tools", () => {
     expect(failRes.content[0]?.text).toContain("module request failed");
   });
 
+  it("normalizes module_id casing/whitespace and rejects empty module_id or tool_name", async () => {
+    const server = new McpServer({ name: "test", version: "0.1.0" });
+    const { host, routeOpens, calls } = createFakeHost();
+    registerCortexKitFleetTools(server, host);
+
+    const handler = getRegisteredTool(server, "ck_call_tool")!;
+    const emptyMod = await handler({ module_id: "   ", tool_name: "catalog.status", arguments: {} });
+    expect(emptyMod.isError).toBe(true);
+    const emptyTool = await handler({ module_id: "fusiform", tool_name: "  ", arguments: {} });
+    expect(emptyTool.isError).toBe(true);
+
+    const first = await handler({
+      module_id: "  Fusiform  ",
+      tool_name: "  catalog.status ",
+      arguments: {},
+      projectRoot: "/tmp/proj-norm",
+    });
+    const second = await handler({
+      module_id: "fusiform",
+      tool_name: "catalog.status",
+      arguments: {},
+      projectRoot: "/tmp/proj-norm",
+    });
+
+    expect(first.isError).toBeUndefined();
+    expect(second.isError).toBeUndefined();
+    expect(routeOpens.length).toBe(1);
+    expect(routeOpens[0]?.moduleId).toBe("fusiform");
+    expect(calls[0]?.name).toBe("catalog.status");
+  });
+
+  it("evicts cached route when a downstream request fails so the next call reconnects", async () => {
+    const routeOpens: string[] = [];
+    let attempt = 0;
+    const host: FleetBridgeHost = {
+      getProjectRoot: () => "/tmp/default-project",
+      resolveProjectRoot: async (requested?: string) => requested ?? "/tmp/default-project",
+      getSubcClient: () => ({
+        async catalogList() {
+          return { modules: [] };
+        },
+        async routeOpen(target) {
+          routeOpens.push(target.module_id);
+          return { attempt: routeOpens.length };
+        },
+        async request() {
+          attempt += 1;
+          if (attempt === 1) throw new Error("route closed");
+          return { ok: true, attempt };
+        },
+      }),
+    };
+
+    const server = new McpServer({ name: "test", version: "0.1.0" });
+    registerCortexKitFleetTools(server, host);
+    const handler = getRegisteredTool(server, "ck_call_tool")!;
+
+    const failed = await handler({ module_id: "broca", tool_name: "llm_classify", arguments: {} });
+    expect(failed.isError).toBe(true);
+    const recovered = await handler({ module_id: "broca", tool_name: "llm_classify", arguments: {} });
+    expect(recovered.isError).toBeUndefined();
+    expect(routeOpens.length).toBe(2);
+  });
+
+  it("redacts accidental secrets in ck_call_tool output", async () => {
+    const host: FleetBridgeHost = {
+      getProjectRoot: () => "/tmp/default-project",
+      resolveProjectRoot: async (requested?: string) => requested ?? "/tmp/default-project",
+      getSubcClient: () => ({
+        async catalogList() {
+          return { modules: [] };
+        },
+        async routeOpen() {
+          return {};
+        },
+        async request() {
+          return {
+            note: "Authorization: Bearer abcdefghijklmnopqrstuvwxyz123456",
+            key: "sk-1234567890abcdefghijklmnop",
+          };
+        },
+      }),
+    };
+
+    const server = new McpServer({ name: "test", version: "0.1.0" });
+    registerCortexKitFleetTools(server, host);
+    const handler = getRegisteredTool(server, "ck_call_tool")!;
+    const res = await handler({ module_id: "broca", tool_name: "llm_complete", arguments: {} });
+    const text = res.content[0]?.text ?? "";
+    expect(text).toContain("Bearer [REDACTED]");
+    expect(text).toContain("[REDACTED:sk]");
+    expect(text).not.toContain("abcdefghijklmnopqrstuvwxyz123456");
+  });
+
   it("skips registration when CORTEXKIT_FLEET_MCP=0", () => {
     const server = new McpServer({ name: "test", version: "0.1.0" });
     const { host } = createFakeHost();
