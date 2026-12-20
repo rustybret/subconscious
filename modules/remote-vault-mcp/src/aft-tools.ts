@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { AftBridge, AFT_PROJECT_ROOT_ARG } from "./aft.js";
 import { createAftLifecycleFromEnv, type AftLifecycle } from "./aft-lifecycle.js";
+import { registerCortexKitFleetTools } from "./ck-fleet-tools.js";
 import { createHarnessGuardsFromEnv, type HarnessGuards } from "./harness-guards.js";
 import {
   createMagicContextPiggybackFromEnv,
@@ -52,6 +53,9 @@ export function registerAftTools(
   let currentProjectRoot = aft.getProjectRoot();
   if (typeof aft.registerCleanup === "function") {
     aft.registerCleanup(() => lifecycle.cleanup());
+  }
+  if (typeof aft.getSubcClient === "function") {
+    registerCortexKitFleetTools(server, aft);
   }
 
   server.tool(

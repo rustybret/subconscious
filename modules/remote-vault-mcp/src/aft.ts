@@ -125,6 +125,10 @@ export class AftBridge {
     return this.projectRoot;
   }
 
+  public getSubcClient(): SubcClient | null {
+    return this.subc;
+  }
+
   public async resolveProjectRoot(projectRoot?: string): Promise<string> {
     const requested = projectRoot || this.projectRoot;
     const expanded = requested.replace(/^~(?=$|\/)/, os.homedir());
