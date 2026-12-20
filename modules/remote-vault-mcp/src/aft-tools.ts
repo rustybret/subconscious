@@ -11,6 +11,11 @@ import {
 } from "./mc-piggyback.js";
 import { MagicContextStore } from "./mc-store.js";
 import { registerMagicContextTools } from "./mc-tools.js";
+import {
+  createTelemetryFromEnv,
+  parseAftDiagnosticErrors,
+  type TelemetryEmitter,
+} from "./telemetry.js";
 
 function jsonSchemaToZodShape(schema: any): Record<string, z.ZodTypeAny> {
   if (!schema || typeof schema !== "object" || !schema.properties) {
@@ -38,6 +43,7 @@ export interface RegisterAftToolsOptions {
   readonly guards?: HarnessGuards;
   readonly lifecycle?: AftLifecycle;
   readonly mcPiggyback?: MagicContextPiggyback;
+  readonly telemetry?: TelemetryEmitter;
 }
 
 export function registerAftTools(
@@ -50,12 +56,14 @@ export function registerAftTools(
     options.lifecycle ??
     createAftLifecycleFromEnv((name, args, root) => aft.invokeTool(name, { ...args }, root));
   const mcPiggyback = options.mcPiggyback;
+  const telemetry = options.telemetry ?? createTelemetryFromEnv();
   let currentProjectRoot = aft.getProjectRoot();
   if (typeof aft.registerCleanup === "function") {
     aft.registerCleanup(() => lifecycle.cleanup());
+    aft.registerCleanup(() => telemetry.shutdown());
   }
   if (typeof aft.getSubcClient === "function") {
-    registerCortexKitFleetTools(server, aft);
+    registerCortexKitFleetTools(server, aft, { telemetry });
   }
 
   server.tool(
@@ -101,6 +109,7 @@ export function registerAftTools(
       tool.description,
       shape,
       async (args: any) => {
+        const startedAt = performance.now();
         try {
           const { [AFT_PROJECT_ROOT_ARG]: projectRoot, ...toolArgs } = args || {};
           const effectiveRoot =
@@ -113,41 +122,68 @@ export function registerAftTools(
             projectRoot: effectiveRoot,
           });
           if (guardDecision.kind === "deny") {
+            telemetry.recordToolCall({
+              tool: toolName,
+              status: "denied",
+              durationMs: performance.now() - startedAt,
+              harness: "aft",
+            });
             return {
               isError: true,
               content: [{ type: "text", text: guardDecision.reason }],
             };
           }
           const reply: any = await aft.invokeTool(tool.name, toolArgs, effectiveRoot);
+          const isError = Boolean(reply.isError);
           const rawContent =
             reply.content || [{ type: "text", text: JSON.stringify(reply, null, 2) }];
+          telemetry.recordToolCall({
+            tool: toolName,
+            status: isError ? "error" : "ok",
+            durationMs: performance.now() - startedAt,
+            harness: "aft",
+          });
+          const diagErrors = parseAftDiagnosticErrors(rawContent);
+          if (diagErrors > 0) {
+            telemetry.recordDiagnosticErrors({
+              tool: toolName,
+              harness: "aft",
+              errorCount: diagErrors,
+            });
+          }
           const guardedContent = guards.transformAfterTool({
             toolName: tool.name,
             toolArgs,
             projectRoot: effectiveRoot,
-            isError: Boolean(reply.isError),
+            isError,
             content: rawContent,
           });
           const lifecycleContent = await lifecycle.afterTool({
             toolName: tool.name,
             toolArgs,
             projectRoot: effectiveRoot,
-            isError: Boolean(reply.isError),
+            isError,
             content: guardedContent,
           });
           const content = mcPiggyback
             ? mcPiggyback.afterTool({
                 toolName: tool.name,
                 projectRoot: effectiveRoot,
-                isError: Boolean(reply.isError),
+                isError,
                 content: lifecycleContent,
               })
             : lifecycleContent;
           return {
-            isError: Boolean(reply.isError),
+            isError,
             content,
           };
         } catch (err) {
+          telemetry.recordToolCall({
+            tool: toolName,
+            status: "error",
+            durationMs: performance.now() - startedAt,
+            harness: "aft",
+          });
           return {
             isError: true,
             content: [
@@ -168,11 +204,13 @@ export function createAftOnlyMcpServer(aft: AftBridge): McpServer {
   const mcEnabled = process.env.MAGIC_CONTEXT_MCP !== "0";
   const mcStore = mcEnabled ? new MagicContextStore() : undefined;
   const mcPiggyback = mcStore ? createMagicContextPiggybackFromEnv(mcStore) : undefined;
+  const telemetry = createTelemetryFromEnv();
 
-  registerAftTools(server, aft, mcPiggyback ? { mcPiggyback } : {});
+  registerAftTools(server, aft, mcPiggyback ? { mcPiggyback, telemetry } : { telemetry });
   if (mcStore) {
     registerMagicContextTools(server, {
       store: mcStore,
+      telemetry,
       getDefaultProjectRoot: () => aft.getProjectRoot(),
     });
     if (typeof aft.registerCleanup === "function") {

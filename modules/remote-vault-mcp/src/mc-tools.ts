@@ -4,10 +4,12 @@ import { z } from "zod";
 import { resolveProjectIdentity } from "./mc-identity.js";
 import { MagicContextStore } from "./mc-store.js";
 import { MEMORY_CATEGORIES, NOTE_FILTERS, SEARCH_SOURCES } from "./mc-types.js";
+import { withToolTelemetry, type TelemetryEmitter } from "./telemetry.js";
 
 export interface RegisterMcToolsOptions {
   readonly store?: MagicContextStore;
   readonly getDefaultProjectRoot?: () => string | undefined;
+  readonly telemetry?: TelemetryEmitter;
 }
 
 function resolveEffectiveRoot(
@@ -37,17 +39,18 @@ export function registerMagicContextTools(
     {
       projectRoot: z.string().optional().describe("Absolute project root path."),
     },
-    async ({ projectRoot }) => {
-      try {
-        const root = resolveEffectiveRoot(projectRoot, options.getDefaultProjectRoot);
-        const identity = resolveProjectIdentity(root);
-        const result = store.bootstrap(identity, root);
-        return textResult(result.text);
-      } catch (err) {
-        if (err instanceof Error) return textResult(err.message, true);
-        throw err;
-      }
-    }
+    async ({ projectRoot }) =>
+      withToolTelemetry(options.telemetry, "ctx_bootstrap", "mc", async () => {
+        try {
+          const root = resolveEffectiveRoot(projectRoot, options.getDefaultProjectRoot);
+          const identity = resolveProjectIdentity(root);
+          const result = store.bootstrap(identity, root);
+          return textResult(result.text);
+        } catch (err) {
+          if (err instanceof Error) return textResult(err.message, true);
+          throw err;
+        }
+      })
   );
 
   server.tool(
@@ -61,54 +64,55 @@ export function registerMagicContextTools(
       ids: z.array(z.number().int().positive()).optional().describe("Target memory IDs for get/update/archive/merge."),
       superseded_by: z.number().int().positive().optional().describe("Replacement memory ID when archiving."),
     },
-    async (args) => {
-      try {
-        const root = resolveEffectiveRoot(args.projectRoot, options.getDefaultProjectRoot);
-        const identity = resolveProjectIdentity(root);
-        if (args.action === "write") {
-          if (!args.category || !args.content) return textResult("write requires category and content.", true);
-          const res = store.memory(identity, { action: "write", category: args.category, content: args.content });
-          return textResult(JSON.stringify(res, null, 2), !res.ok);
-        }
-        if (args.action === "update") {
-          if (!args.ids?.length || !args.content) return textResult("update requires ids and content.", true);
-          const res = store.memory(identity, {
-            action: "update",
-            ids: args.ids,
-            content: args.content,
-            ...(args.category ? { category: args.category } : {}),
-          });
-          return textResult(JSON.stringify(res, null, 2), !res.ok);
-        }
-        if (args.action === "archive") {
-          if (!args.ids?.length) return textResult("archive requires ids.", true);
-          const res = store.memory(identity, {
-            action: "archive",
-            ids: args.ids,
-            ...(args.superseded_by ? { superseded_by: args.superseded_by } : {}),
-          });
-          return textResult(JSON.stringify(res, null, 2), !res.ok);
-        }
-        if (args.action === "merge") {
-          if (!args.ids?.length || !args.category || !args.content) {
-            return textResult("merge requires ids (2+), category, and content.", true);
+    async (args) =>
+      withToolTelemetry(options.telemetry, "ctx_memory", "mc", async () => {
+        try {
+          const root = resolveEffectiveRoot(args.projectRoot, options.getDefaultProjectRoot);
+          const identity = resolveProjectIdentity(root);
+          if (args.action === "write") {
+            if (!args.category || !args.content) return textResult("write requires category and content.", true);
+            const res = store.memory(identity, { action: "write", category: args.category, content: args.content });
+            return textResult(JSON.stringify(res, null, 2), !res.ok);
           }
-          const res = store.memory(identity, {
-            action: "merge",
-            ids: args.ids,
-            category: args.category,
-            content: args.content,
-          });
+          if (args.action === "update") {
+            if (!args.ids?.length || !args.content) return textResult("update requires ids and content.", true);
+            const res = store.memory(identity, {
+              action: "update",
+              ids: args.ids,
+              content: args.content,
+              ...(args.category ? { category: args.category } : {}),
+            });
+            return textResult(JSON.stringify(res, null, 2), !res.ok);
+          }
+          if (args.action === "archive") {
+            if (!args.ids?.length) return textResult("archive requires ids.", true);
+            const res = store.memory(identity, {
+              action: "archive",
+              ids: args.ids,
+              ...(args.superseded_by ? { superseded_by: args.superseded_by } : {}),
+            });
+            return textResult(JSON.stringify(res, null, 2), !res.ok);
+          }
+          if (args.action === "merge") {
+            if (!args.ids?.length || !args.category || !args.content) {
+              return textResult("merge requires ids (2+), category, and content.", true);
+            }
+            const res = store.memory(identity, {
+              action: "merge",
+              ids: args.ids,
+              category: args.category,
+              content: args.content,
+            });
+            return textResult(JSON.stringify(res, null, 2), !res.ok);
+          }
+          if (!args.ids?.length) return textResult("get requires ids.", true);
+          const res = store.memory(identity, { action: "get", ids: args.ids });
           return textResult(JSON.stringify(res, null, 2), !res.ok);
+        } catch (err) {
+          if (err instanceof Error) return textResult(err.message, true);
+          throw err;
         }
-        if (!args.ids?.length) return textResult("get requires ids.", true);
-        const res = store.memory(identity, { action: "get", ids: args.ids });
-        return textResult(JSON.stringify(res, null, 2), !res.ok);
-      } catch (err) {
-        if (err instanceof Error) return textResult(err.message, true);
-        throw err;
-      }
-    }
+      })
   );
 
   server.tool(
@@ -122,23 +126,24 @@ export function registerMagicContextTools(
       to: z.string().optional().describe("Latest YYYY-MM-DD date bound."),
       sources: z.array(z.enum(SEARCH_SOURCES)).optional().describe("Restrict search to specific sources."),
     },
-    async (args) => {
-      try {
-        const root = resolveEffectiveRoot(args.projectRoot, options.getDefaultProjectRoot);
-        const identity = resolveProjectIdentity(root);
-        const res = store.search(identity, {
-          query: args.query,
-          ...(args.limit !== undefined ? { limit: args.limit } : {}),
-          ...(args.from !== undefined ? { from: args.from } : {}),
-          ...(args.to !== undefined ? { to: args.to } : {}),
-          ...(args.sources !== undefined ? { sources: args.sources } : {}),
-        });
-        return textResult(JSON.stringify(res, null, 2));
-      } catch (err) {
-        if (err instanceof Error) return textResult(err.message, true);
-        throw err;
-      }
-    }
+    async (args) =>
+      withToolTelemetry(options.telemetry, "ctx_search", "mc", async () => {
+        try {
+          const root = resolveEffectiveRoot(args.projectRoot, options.getDefaultProjectRoot);
+          const identity = resolveProjectIdentity(root);
+          const res = store.search(identity, {
+            query: args.query,
+            ...(args.limit !== undefined ? { limit: args.limit } : {}),
+            ...(args.from !== undefined ? { from: args.from } : {}),
+            ...(args.to !== undefined ? { to: args.to } : {}),
+            ...(args.sources !== undefined ? { sources: args.sources } : {}),
+          });
+          return textResult(JSON.stringify(res, null, 2));
+        } catch (err) {
+          if (err instanceof Error) return textResult(err.message, true);
+          throw err;
+        }
+      })
   );
 
   server.tool(
@@ -155,48 +160,49 @@ export function registerMagicContextTools(
       note_ids: z.array(z.number().int().positive()).optional().describe("Target note IDs for update/dismiss."),
       session_id: z.string().optional().describe("Optional session ID."),
     },
-    async (args) => {
-      try {
-        const root = resolveEffectiveRoot(args.projectRoot, options.getDefaultProjectRoot);
-        const identity = resolveProjectIdentity(root);
-        if (args.action === "write") {
-          if (!args.content) return textResult("write requires content.", true);
-          const res = store.note(identity, {
-            action: "write",
-            content: args.content,
-            ...(args.surface_condition ? { surface_condition: args.surface_condition } : {}),
-            ...(args.session_id ? { session_id: args.session_id } : {}),
-          });
+    async (args) =>
+      withToolTelemetry(options.telemetry, "ctx_note", "mc", async () => {
+        try {
+          const root = resolveEffectiveRoot(args.projectRoot, options.getDefaultProjectRoot);
+          const identity = resolveProjectIdentity(root);
+          if (args.action === "write") {
+            if (!args.content) return textResult("write requires content.", true);
+            const res = store.note(identity, {
+              action: "write",
+              content: args.content,
+              ...(args.surface_condition ? { surface_condition: args.surface_condition } : {}),
+              ...(args.session_id ? { session_id: args.session_id } : {}),
+            });
+            return textResult(JSON.stringify(res, null, 2), !res.ok);
+          }
+          if (args.action === "read") {
+            const res = store.note(identity, {
+              action: "read",
+              ...(args.filter ? { filter: args.filter } : {}),
+              ...(args.limit !== undefined ? { limit: args.limit } : {}),
+              ...(args.offset !== undefined ? { offset: args.offset } : {}),
+              ...(args.session_id ? { session_id: args.session_id } : {}),
+            });
+            return textResult(JSON.stringify(res, null, 2), !res.ok);
+          }
+          if (args.action === "update") {
+            if (!args.note_ids?.length) return textResult("update requires note_ids.", true);
+            const res = store.note(identity, {
+              action: "update",
+              note_ids: args.note_ids,
+              ...(args.content ? { content: args.content } : {}),
+              ...(args.surface_condition ? { surface_condition: args.surface_condition } : {}),
+            });
+            return textResult(JSON.stringify(res, null, 2), !res.ok);
+          }
+          if (!args.note_ids?.length) return textResult("dismiss requires note_ids.", true);
+          const res = store.note(identity, { action: "dismiss", note_ids: args.note_ids });
           return textResult(JSON.stringify(res, null, 2), !res.ok);
+        } catch (err) {
+          if (err instanceof Error) return textResult(err.message, true);
+          throw err;
         }
-        if (args.action === "read") {
-          const res = store.note(identity, {
-            action: "read",
-            ...(args.filter ? { filter: args.filter } : {}),
-            ...(args.limit !== undefined ? { limit: args.limit } : {}),
-            ...(args.offset !== undefined ? { offset: args.offset } : {}),
-            ...(args.session_id ? { session_id: args.session_id } : {}),
-          });
-          return textResult(JSON.stringify(res, null, 2), !res.ok);
-        }
-        if (args.action === "update") {
-          if (!args.note_ids?.length) return textResult("update requires note_ids.", true);
-          const res = store.note(identity, {
-            action: "update",
-            note_ids: args.note_ids,
-            ...(args.content ? { content: args.content } : {}),
-            ...(args.surface_condition ? { surface_condition: args.surface_condition } : {}),
-          });
-          return textResult(JSON.stringify(res, null, 2), !res.ok);
-        }
-        if (!args.note_ids?.length) return textResult("dismiss requires note_ids.", true);
-        const res = store.note(identity, { action: "dismiss", note_ids: args.note_ids });
-        return textResult(JSON.stringify(res, null, 2), !res.ok);
-      } catch (err) {
-        if (err instanceof Error) return textResult(err.message, true);
-        throw err;
-      }
-    }
+      })
   );
 
   server.tool(
@@ -209,16 +215,17 @@ export function registerMagicContextTools(
       start: z.number().int().positive().optional().describe("First message ordinal."),
       end: z.number().int().positive().optional().describe("Last message ordinal (inclusive)."),
     },
-    async (args) => {
-      const res = store.expand({
-        ...(args.spill_id !== undefined ? { spill_id: args.spill_id } : {}),
-        ...(args.session_id !== undefined ? { session_id: args.session_id } : {}),
-        ...(args.message !== undefined ? { message: args.message } : {}),
-        ...(args.start !== undefined ? { start: args.start } : {}),
-        ...(args.end !== undefined ? { end: args.end } : {}),
-      });
-      return textResult(res.ok ? (res.content ?? "") : (res.error ?? "Expand failed."), !res.ok);
-    }
+    async (args) =>
+      withToolTelemetry(options.telemetry, "ctx_expand", "mc", async () => {
+        const res = store.expand({
+          ...(args.spill_id !== undefined ? { spill_id: args.spill_id } : {}),
+          ...(args.session_id !== undefined ? { session_id: args.session_id } : {}),
+          ...(args.message !== undefined ? { message: args.message } : {}),
+          ...(args.start !== undefined ? { start: args.start } : {}),
+          ...(args.end !== undefined ? { end: args.end } : {}),
+        });
+        return textResult(res.ok ? (res.content ?? "") : (res.error ?? "Expand failed."), !res.ok);
+      })
   );
 
   server.tool(
@@ -227,16 +234,17 @@ export function registerMagicContextTools(
     {
       projectRoot: z.string().optional().describe("Absolute project root path."),
     },
-    async ({ projectRoot }) => {
-      try {
-        const root = resolveEffectiveRoot(projectRoot, options.getDefaultProjectRoot);
-        const identity = resolveProjectIdentity(root);
-        return textResult(JSON.stringify(store.status(identity), null, 2));
-      } catch (err) {
-        if (err instanceof Error) return textResult(err.message, true);
-        throw err;
-      }
-    }
+    async ({ projectRoot }) =>
+      withToolTelemetry(options.telemetry, "ctx_status", "mc", async () => {
+        try {
+          const root = resolveEffectiveRoot(projectRoot, options.getDefaultProjectRoot);
+          const identity = resolveProjectIdentity(root);
+          return textResult(JSON.stringify(store.status(identity), null, 2));
+        } catch (err) {
+          if (err instanceof Error) return textResult(err.message, true);
+          throw err;
+        }
+      })
   );
 
   return store;

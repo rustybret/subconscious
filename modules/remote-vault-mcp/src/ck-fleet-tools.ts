@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { redactSecrets } from "./harness-guards.js";
+import { withToolTelemetry, type TelemetryEmitter } from "./telemetry.js";
 
 export interface FleetSubcLike {
   catalogList(): Promise<unknown>;
@@ -24,6 +25,7 @@ export interface FleetBridgeHost {
 
 export interface RegisterFleetToolsOptions {
   readonly env?: Readonly<Record<string, string | undefined>>;
+  readonly telemetry?: TelemetryEmitter;
 }
 
 interface ParsedToolSummary {
@@ -111,7 +113,8 @@ export function registerCortexKitFleetTools(
         .default(false)
         .describe("Include JSON input schemas for each advertised tool (default: false)"),
     },
-    async ({ module_id, include_schemas }) => {
+    async ({ module_id, include_schemas }) =>
+      withToolTelemetry(options.telemetry, "ck_fleet_status", "ck-fleet", async () => {
       const subc = host.getSubcClient();
       if (!subc) {
         return {
@@ -153,7 +156,7 @@ export function registerCortexKitFleetTools(
           content: [{ type: "text", text: `Failed to inspect CortexKit fleet: ${String(err)}` }],
         };
       }
-    }
+      })
   );
 
   server.tool(
@@ -172,7 +175,8 @@ export function registerCortexKitFleetTools(
         .optional()
         .describe("Optional absolute project root for route binding"),
     },
-    async ({ module_id, tool_name, arguments: toolArgs, projectRoot }) => {
+    async ({ module_id, tool_name, arguments: toolArgs, projectRoot }) =>
+      withToolTelemetry(options.telemetry, "ck_call_tool", "ck-fleet", async () => {
       const normalizedModuleId = module_id.trim().toLowerCase();
       const normalizedToolName = tool_name.trim();
       if (!normalizedModuleId || !normalizedToolName) {
@@ -238,6 +242,6 @@ export function registerCortexKitFleetTools(
           ],
         };
       }
-    }
+      })
   );
 }
