@@ -3,6 +3,7 @@ import * as path from "node:path";
 import * as fsSync from "node:fs";
 import { createHash } from "node:crypto";
 import { SubcClient, type RouteHandle } from "@cortexkit/subc-client";
+import { resolveClaustrumConnectionPath } from "@cortexkit/claustrum-client";
 
 export interface AftToolDefinition {
   name: string;
@@ -14,6 +15,7 @@ export interface AftBridgeConfig {
   connectionFile?: string;
   projectRoot?: string;
   allowedRoots?: string[];
+  transport?: "tcp" | "local";
 }
 
 export const AFT_PROJECT_ROOT_ARG = "projectRoot";
@@ -24,22 +26,33 @@ export class AftBridge {
   private routes = new Map<string, RouteHandle>();
   private connectionFile: string;
   private projectRoot: string;
+  private transport?: "tcp" | "local";
   private allowedRoots: string[];
   private tools: AftToolDefinition[] = [];
   private cleanupHooks: Array<() => Promise<void>> = [];
 
   constructor(config: AftBridgeConfig = {}) {
-    const uid = typeof process.getuid === "function" ? process.getuid() : 501;
-    const tempConnection = path.join(os.tmpdir(), `subc-${uid}.connection.json`);
     const configConnection = path.join(os.homedir(), ".config/cortexkit/subc.connection.json");
+    const canonicalConnection = resolveClaustrumConnectionPath();
 
     this.connectionFile =
       config.connectionFile ||
       process.env.SUBC_CONNECTION_FILE ||
-      (fsSync.existsSync(configConnection) ? configConnection : tempConnection);
+      (fsSync.existsSync(canonicalConnection)
+        ? canonicalConnection
+        : fsSync.existsSync(configConnection)
+          ? configConnection
+          : canonicalConnection);
 
     this.projectRoot =
       config.projectRoot || process.env.AFT_PROJECT_ROOT || DEFAULT_PROJECT_ROOT;
+    this.transport =
+      config.transport ||
+      (process.env.SUBC_TRANSPORT === "local"
+        ? "local"
+        : process.env.SUBC_TRANSPORT === "tcp"
+          ? "tcp"
+          : undefined);
 
     const configuredAllowedRoots =
       config.allowedRoots ||
@@ -59,6 +72,7 @@ export class AftBridge {
   public async init(): Promise<void> {
     this.subc = await SubcClient.connect({
       connectionFile: this.connectionFile,
+      transport: this.transport,
     });
 
     // Discover tools from catalog.

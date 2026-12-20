@@ -2,11 +2,18 @@ import * as fs from "node:fs/promises";
 import * as fsSync from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { ClaustrumClient, type ServedCredential } from "@cortexkit/claustrum-client";
+import {
+  ClaustrumClient,
+  resolveClaustrumConnectionPath,
+  type ClaustrumClientOptions,
+  type ServedCredential,
+} from "@cortexkit/claustrum-client";
+import { SubcClient } from "@cortexkit/subc-client";
 
 export interface VaultConfig {
   connectionFile?: string;
   enrollmentTokenFile?: string;
+  transport?: "tcp" | "local";
 }
 
 export interface TokenResult {
@@ -28,6 +35,7 @@ export class VaultService {
   private enrollmentToken: string = "";
   private connectionFile: string;
   private enrollmentTokenFile: string;
+  private transport?: "tcp" | "local";
 
   private static readonly ALIAS_MAP: Record<string, string> = {
     anthropic: "oauth:anthropic",
@@ -59,19 +67,30 @@ export class VaultService {
   };
 
   constructor(config: VaultConfig = {}) {
-    const uid = typeof process.getuid === "function" ? process.getuid() : 501;
-    const tempConnection = path.join(os.tmpdir(), `subc-${uid}.connection.json`);
     const configConnection = path.join(os.homedir(), ".config/cortexkit/subc.connection.json");
+    const canonicalConnection = resolveClaustrumConnectionPath();
 
     this.connectionFile =
       config.connectionFile ||
       process.env.SUBC_CONNECTION_FILE ||
-      (fsSync.existsSync(configConnection) ? configConnection : tempConnection);
+      (fsSync.existsSync(canonicalConnection)
+        ? canonicalConnection
+        : fsSync.existsSync(configConnection)
+          ? configConnection
+          : canonicalConnection);
 
     this.enrollmentTokenFile =
       config.enrollmentTokenFile ||
       process.env.VAULT_ENROLLMENT_TOKEN_FILE ||
       path.join(os.homedir(), ".config/cortexkit/remote-vault-mcp-enrollment.json");
+
+    this.transport =
+      config.transport ||
+      (process.env.SUBC_TRANSPORT === "local"
+        ? "local"
+        : process.env.SUBC_TRANSPORT === "tcp"
+          ? "tcp"
+          : undefined);
   }
 
   public async init(): Promise<void> {
@@ -94,9 +113,20 @@ export class VaultService {
     }
 
     // Connect to Claustrum daemon over SubC
-    this.client = await ClaustrumClient.connect({
+    const connectOpts: ClaustrumClientOptions = {
       connectionFile: this.connectionFile,
-    });
+      ...(this.transport === "local"
+        ? {
+            connector: ({ connectionFile, handshakeTimeoutMs }) =>
+              SubcClient.connect({
+                connectionFile,
+                handshakeTimeoutMs,
+                transport: "local",
+              }),
+          }
+        : {}),
+    };
+    this.client = await ClaustrumClient.connect(connectOpts);
   }
 
   public async close(): Promise<void> {
