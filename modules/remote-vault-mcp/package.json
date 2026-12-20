@@ -6,7 +6,8 @@
   "main": "src/server.ts",
   "scripts": {
     "start": "bun run src/server.ts",
-    "test": "bun test src/tests/server.test.ts",
+    "stdio": "bun run src/stdio.ts",
+    "test": "bun test src/tests",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

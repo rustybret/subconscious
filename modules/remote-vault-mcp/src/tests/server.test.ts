@@ -243,14 +243,14 @@ describe("Remote Vault MCP Server Integration Tests", () => {
     expect(res.status).toBe(200);
     const text = await res.text();
     expect(text).toContain("aft_read");
-    expect(text).toContain("aft_status");
+    expect(text).toContain("aft_inspect");
     expect(text).toContain("aft_glob");
     expect(text).toContain("aft_search");
     expect(text).toContain("aft_set_project_root");
     expect(text).toContain("projectRoot");
   });
 
-  it("executes aft_status over SubC with preset: head", async () => {
+  it("executes aft_glob over SubC with preset: head", async () => {
     const res = await fetch(`${baseUrl}/mcp`, {
       method: "POST",
       headers: {
@@ -264,14 +264,14 @@ describe("Remote Vault MCP Server Integration Tests", () => {
         id: 6,
         method: "tools/call",
         params: {
-          name: "aft_status",
-          arguments: {},
+          name: "aft_glob",
+          arguments: { pattern: "README.md" },
         },
       }),
     });
     expect(res.status).toBe(200);
     const text = await res.text();
-    expect(text).toContain("AFT");
+    expect(text).toContain("README.md");
     expect(text).not.toContain("invalid_request");
   });
 
