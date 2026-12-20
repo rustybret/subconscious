@@ -4,6 +4,11 @@ import { z } from "zod";
 import { AftBridge, AFT_PROJECT_ROOT_ARG } from "./aft.js";
 import { createAftLifecycleFromEnv, type AftLifecycle } from "./aft-lifecycle.js";
 import { createHarnessGuardsFromEnv, type HarnessGuards } from "./harness-guards.js";
+import {
+  createMagicContextPiggybackFromEnv,
+  type MagicContextPiggyback,
+} from "./mc-piggyback.js";
+import { MagicContextStore } from "./mc-store.js";
 import { registerMagicContextTools } from "./mc-tools.js";
 
 function jsonSchemaToZodShape(schema: any): Record<string, z.ZodTypeAny> {
@@ -31,6 +36,7 @@ function jsonSchemaToZodShape(schema: any): Record<string, z.ZodTypeAny> {
 export interface RegisterAftToolsOptions {
   readonly guards?: HarnessGuards;
   readonly lifecycle?: AftLifecycle;
+  readonly mcPiggyback?: MagicContextPiggyback;
 }
 
 export function registerAftTools(
@@ -42,6 +48,7 @@ export function registerAftTools(
   const lifecycle =
     options.lifecycle ??
     createAftLifecycleFromEnv((name, args, root) => aft.invokeTool(name, { ...args }, root));
+  const mcPiggyback = options.mcPiggyback;
   let currentProjectRoot = aft.getProjectRoot();
   if (typeof aft.registerCleanup === "function") {
     aft.registerCleanup(() => lifecycle.cleanup());
@@ -117,13 +124,21 @@ export function registerAftTools(
             isError: Boolean(reply.isError),
             content: rawContent,
           });
-          const content = await lifecycle.afterTool({
+          const lifecycleContent = await lifecycle.afterTool({
             toolName: tool.name,
             toolArgs,
             projectRoot: effectiveRoot,
             isError: Boolean(reply.isError),
             content: guardedContent,
           });
+          const content = mcPiggyback
+            ? mcPiggyback.afterTool({
+                toolName: tool.name,
+                projectRoot: effectiveRoot,
+                isError: Boolean(reply.isError),
+                content: lifecycleContent,
+              })
+            : lifecycleContent;
           return {
             isError: Boolean(reply.isError),
             content,
@@ -146,9 +161,14 @@ export function createAftOnlyMcpServer(aft: AftBridge): McpServer {
     name: "cortexkit-aft",
     version: "0.1.0",
   });
-  registerAftTools(server, aft);
-  if (process.env.MAGIC_CONTEXT_MCP !== "0") {
-    const mcStore = registerMagicContextTools(server, {
+  const mcEnabled = process.env.MAGIC_CONTEXT_MCP !== "0";
+  const mcStore = mcEnabled ? new MagicContextStore() : undefined;
+  const mcPiggyback = mcStore ? createMagicContextPiggybackFromEnv(mcStore) : undefined;
+
+  registerAftTools(server, aft, mcPiggyback ? { mcPiggyback } : {});
+  if (mcStore) {
+    registerMagicContextTools(server, {
+      store: mcStore,
       getDefaultProjectRoot: () => aft.getProjectRoot(),
     });
     if (typeof aft.registerCleanup === "function") {

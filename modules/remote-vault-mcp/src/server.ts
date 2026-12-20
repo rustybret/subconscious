@@ -12,6 +12,8 @@ import { authenticateRequest, sendUnauthorized, validateBindInterface } from "./
 import { VaultService } from "./claustrum.js";
 import { AftBridge } from "./aft.js";
 import { registerAftTools } from "./aft-tools.js";
+import { createMagicContextPiggybackFromEnv } from "./mc-piggyback.js";
+import { MagicContextStore } from "./mc-store.js";
 import { registerMagicContextTools } from "./mc-tools.js";
 
 export interface ServerOptions {
@@ -141,12 +143,17 @@ export function createVaultMcpServer(vault: VaultService, aft?: AftBridge): McpS
       }
     }
   );
+  const mcEnabled = process.env.MAGIC_CONTEXT_MCP !== "0";
+  const mcStore = mcEnabled ? new MagicContextStore() : undefined;
+  const mcPiggyback = mcStore ? createMagicContextPiggybackFromEnv(mcStore) : undefined;
+
   // AFT Tools Bridge
   if (aft) {
-    registerAftTools(server, aft);
+    registerAftTools(server, aft, mcPiggyback ? { mcPiggyback } : {});
   }
-  if (process.env.MAGIC_CONTEXT_MCP !== "0") {
-    const mcStore = registerMagicContextTools(server, {
+  if (mcStore) {
+    registerMagicContextTools(server, {
+      store: mcStore,
       getDefaultProjectRoot: () => aft?.getProjectRoot(),
     });
     if (aft && typeof aft.registerCleanup === "function") {
@@ -295,7 +302,7 @@ export async function startServer(options: ServerOptions = {}): Promise<{
 }
 
 // Direct execution entrypoint
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (import.meta.main) {
   startServer()
     .then(({ host, port }) => {
       console.log(`Remote Vault MCP Server running strictly on http://${host}:${port}/mcp`);
