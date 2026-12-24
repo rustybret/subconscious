@@ -42,15 +42,12 @@ What this does:
 - Bare `ck setup` installs immediately without prompting; always inspect `ck setup --dry-run` first.
 - Ensure `~/.local/bin` is on `PATH` (open a new shell after install on Windows).
 
-### macOS daemon runtime directory (`XDG_RUNTIME_DIR`)
+### macOS daemon runtime directory
 
-`ck setup`'s stock `~/Library/LaunchAgents/cortexkit.subc.plist` does not set `EnvironmentVariables`, which can cause `subc-connection.json` to be written under `$TMPDIR` (which macOS purges). For a durable connection file at `~/.local/share/cortexkit/run/subc-connection.json`:
+Keep `~/Library/LaunchAgents/cortexkit.subc.plist` unmodified so `ck setup` and `ck upgrade` can manage it automatically:
 
-1. Create `~/.local/share/cortexkit/run` (`mkdir -p ~/.local/share/cortexkit/run`).
-2. Add `XDG_RUNTIME_DIR` pointing to `$HOME/.local/share/cortexkit/run` in `~/Library/LaunchAgents/cortexkit.subc.plist` and reload the agent (`launchctl bootout gui/$UID/cortexkit.subc` then `launchctl bootstrap gui/$UID ~/Library/LaunchAgents/cortexkit.subc`).
-3. Remove any stale `subc-connection.json` left in `$TMPDIR` so clients auto-discover the runtime path cleanly.
-
-> Note: `ck setup` refuses to overwrite a modified LaunchAgent plist and never stops a running daemon. If re-running `ck setup` on core later, unload the agent first with `launchctl bootout gui/$UID/cortexkit.subc`.
+- The stock setup-managed daemon writes its connection file to `$TMPDIR/subc-<uid>.connection.json`.
+- **Do not** add `XDG_RUNTIME_DIR` to the plist or manually create `~/.local/share/cortexkit/run/subc-connection.json`—on macOS, `ck` checks the legacy path first, so a stale copy there breaks discovery, and editing the plist causes `ck setup` to treat it as user-edited.
 
 Verify the core before continuing:
 
