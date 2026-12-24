@@ -1,13 +1,13 @@
 # Antigravity + Gemini Desktop + CortexKit Onboarding Guide
 
-This guide walks through setting up a new workstation to match our **CortexKit (`ck` / `subc`) + Claustrum Vault + AFT + Magic Context + Antigravity + Gemini Desktop App** stack. It extends [`fresh-install-quickstart.md`](fresh-install-quickstart.md) with the compiled SubC connector (`cortexkit-stdio-internal`), `antigravity-config`, `antigravity-sync`, and Gemini Desktop App configuration.
+This guide walks through setting up a new workstation to match our **CortexKit (`ck` / `subc`) + Claustrum Vault + AFT + Magic Context + Antigravity + Gemini Desktop App** stack. It extends [`fresh-install-quickstart.md`](fresh-install-quickstart.md) with the compiled SubC connector (`cortexkit-stdio-internal`), `antigravity-config`, `antigravity-sync`, `skill-loom`, and Gemini Desktop App configuration.
 
 ## 0. Prerequisites & Private Repositories
 
 ### Required Software
 
 - **OS**: macOS Apple Silicon (`darwin-arm64`) is the primary tested setup for Gemini Desktop App + Antigravity. Linux (`linux-x64`/`linux-arm64`) and Windows (`windows-x64`/`windows-arm64`) are supported for `ck` / `subc` / Antigravity CLI (note: Intel Macs are not supported by `ck setup`).
-- **[Bun](https://bun.sh/)** (`>= 1.4.0`): required to build `cortexkit-stdio-internal` and run Magic Context / validation scripts.
+- **[Bun](https://bun.sh/)** (`>= 1.4.2`): required to build `cortexkit-stdio-internal`, `skill-loom`, and run Magic Context / validation scripts.
 - **Git**, **Antigravity CLI (`agy`)**, and **Gemini Desktop App** (macOS).
 
 ### Clone the Repositories
@@ -20,6 +20,7 @@ git clone --recurse-submodules https://github.com/rustybret/subconscious.git ~/G
 git clone https://github.com/rustybret/antigravity-config.git ~/Git/antigravity-config
 git clone https://github.com/rustybret/antigravity-sync.git ~/Git/antigravity-sync
 git clone https://github.com/rustybret/gemini-toolkit.git ~/Git/gemini-toolkit
+git clone https://github.com/rustybret/skill-loom.git ~/Git/skill-loom
 ```
 
 > **How `subconscious` works**: `subconscious` is the orchestrator/overseer repo for our CortexKit fleet (just like `antigravity-config` is for Antigravity). You do **not** build `ck` or `ck-subc` from it—those come from CortexKit's official installer. Cloning with `--recurse-submodules` (or running `git submodule update --init --recursive` afterward) pulls the upstream `cortexkit/*` module submodules (`broca`, `fusiform`, `entorhinal`, `astrocyte`, `claustrum`, `insula`) so you can build any unpublished modules from source alongside our own `remote-vault-mcp` and `uc-discussions` modules.
@@ -35,8 +36,6 @@ git clone https://github.com/rustybret/gemini-toolkit.git ~/Git/gemini-toolkit
 ```sh
 curl -fsSL https://cortexkit.io/install | bash
 ck --version
-ck setup --dry-run
-ck setup
 ```
 
 ### Windows (PowerShell)
@@ -44,18 +43,35 @@ ck setup
 ```powershell
 irm https://cortexkit.io/install/win | iex
 ck --version
-ck setup --dry-run
-ck setup
 ```
 
 Make sure `~/.local/bin` is on your `PATH` (open a new shell after install on Windows).
+
+### Plan and Run `ck setup`
+
+Bare `ck setup` installs core **plus every available upstream component**. For a controlled workstation install, inspect the plan first and select components explicitly with `--with` and `--first-computer` (or `--add-computer` when joining an existing multi-computer setup):
+
+```sh
+# Preview the complete installation plan without modifying anything
+ck setup --dry-run
+
+# Install core + selected official modules on a first workstation
+ck setup --with claustrum,aft,insula,synapse --first-computer
+
+# Or install individual components later (dependencies are pulled automatically)
+ck setup claustrum
+ck setup aft
+```
+
+- **Migrating an existing standalone `aft` or `mc` install**: run `ck setup --convert` to preview, then `ck setup --convert --confirm` to apply.
+- **Non-interactive / custom key path**: pass `--yes` (`-y`) to skip prompts, or `--key-path <file>` when bootstrapping Claustrum with a key file on headless Linux.
 
 ### macOS Note: Keep the Stock LaunchAgent Plist
 
 Leave `~/Library/LaunchAgents/cortexkit.subc.plist` unmodified so `ck setup` and `ck upgrade` can manage it cleanly:
 
-- The stock setup-managed daemon writes its connection file to `$TMPDIR/subc-<uid>.connection.json`.
-- **Do not** add `XDG_RUNTIME_DIR` to the plist or manually create `~/.local/share/cortexkit/run/subc-connection.json`—on macOS, `ck` checks the legacy path first, so a stale copy there breaks discovery, and editing the plist causes `ck setup` to treat it as user-edited.
+- Current `ck` (`0.24.99+`) and `ck-subc` auto-discover the active daemon connection file without needing manual `XDG_RUNTIME_DIR` edits to the plist.
+- **Do not** add `XDG_RUNTIME_DIR` to the plist or manually create a stale `~/.local/share/cortexkit/run/subc-connection.json`—editing the plist causes `ck setup` to treat it as user-edited.
 
 Verify the core supervisor:
 
@@ -69,7 +85,7 @@ ck health
 
 ## 2. Set Up the Claustrum Credential Vault (`ck-claustrum`)
 
-Claustrum (`ck-claustrum` + `ck-auth`) holds OAuth sessions and API keys locally so MCP connectors can execute zero-leak authenticated calls without exposing raw refresh tokens. Claustrum 0.3.x requires `subc-core >= 0.20.154` (`ck >= 0.20.155`); run `ck upgrade` first if your core is older.
+Claustrum (`ck-claustrum` + `ck-auth`) holds OAuth sessions and API keys locally so MCP connectors can execute zero-leak authenticated calls without exposing raw refresh tokens. Claustrum 0.3.x+ requires `subc-core >= 0.20.154` (`ck >= 0.20.155`); run `ck upgrade` first if your core is older.
 
 ```sh
 ck setup claustrum
@@ -137,23 +153,18 @@ ck auth verify-audit   # expect audit chain verified: intact
 
 ---
 
-## 3. Install CortexKit Modules (`aft`, Magic Context, and Optional Modules)
+## 3. Configure CortexKit Modules & Host Plugins (`aft`, Magic Context, OpenCode)
 
 ### AFT (`ck-aft`)
 
-Install the setup-managed AFT module:
+If not already installed via `--with`, install the setup-managed AFT module:
 
 ```sh
 ck setup aft
 ck module status aft --json
 ```
 
-Server-side AFT behavior is configured in `~/.config/cortexkit/aft.jsonc`. If you also use OpenCode, Pi, or OMP, register the host plugin separately:
-
-```sh
-npx @cortexkit/aft@latest setup --harness opencode
-npx @cortexkit/aft@latest doctor
-```
+Server-side AFT behavior is configured in `~/.config/cortexkit/aft.jsonc`.
 
 ### Magic Context (`mc`)
 
@@ -163,13 +174,31 @@ Magic Context runs in TypeScript mode (`transform_mode: "ts"`) against a shared 
 
 - **In Gemini Desktop App**: Built directly into `cortexkit-stdio-internal` (`ctx_bootstrap`, `ctx_search`, `ctx_memory`, `ctx_note`, `ctx_expand`, `ctx_status`), with automatic `aft_*` piggybacking enabled by default (`MAGIC_CONTEXT_AFT_INJECT=1`).
 - **In Antigravity**: Provided by the native `config/plugins/magic-context/` plugin from `antigravity-config`.
-- **In OpenCode / Pi / OMP (optional, requires Bun >= 1.4.0)**:
-  ```sh
-  npx @cortexkit/magic-context@latest setup --harness opencode
-  npx @cortexkit/magic-context@latest doctor
-  ```
 
-### Optional Official Modules
+### Host Plugins for OpenCode (1 or 2), Pi, and OMP
+
+`ck setup` and `ck upgrade` manage the Rust daemon binaries (`ck-aft`, `ck-claustrum`, etc.)—they do **not** install or update the npm host plugins in `opencode.json` or `tui.json`. Configure each plugin separately (quit OpenCode/Pi first; requires Bun `>= 1.4.0`):
+
+```sh
+# 1. Claustrum vault auth plugin (OpenCode 1/2 or Pi)
+npx @cortexkit/opencode-claustrum-auth setup
+# In another terminal, approve the pending enrollment and grant llm-provider read:
+ck auth enroll approve --request-id <id> --name claustrum-auth-opencode
+ck auth grant --principal enrolled:claustrum-auth-opencode \
+  --selector-kind category --selector llm-provider --operation read
+
+# 2. AFT host plugin (use --harness opencode, --harness pi, or --harness omp)
+npx @cortexkit/aft@latest setup --harness opencode
+npx @cortexkit/aft@latest doctor
+
+# 3. Magic Context host plugin (runs in transform_mode: "ts", no ck-mc daemon)
+npx @cortexkit/magic-context@latest setup --harness opencode
+npx @cortexkit/magic-context@latest doctor
+```
+
+> **Note**: When `ck upgrade` updates `ck-aft`, it does **not** rewrite `@cortexkit/aft-opencode` version pins in `opencode.json` or `tui.json`. Re-run the `npx ... setup` commands (or bump the pins) after upgrades and run `fleet/orw-probe.sh` to check for drift.
+
+### Optional Official & Source-Built Modules
 
 ```sh
 # Quota tracking (grant insula llm-provider read access first)
@@ -182,7 +211,7 @@ ck quota
 ck setup synapse
 ```
 
-For source-built modules (`broca`, `fusiform`, `entorhinal`, `astrocyte`, `ck-uc-discussions`), see [`fresh-install-quickstart.md`](fresh-install-quickstart.md).
+For unpublished modules built from `subconscious/submodules/` (`broca`, `fusiform`, `entorhinal`, `astrocyte`) and UltraCreative's `ck-uc-discussions`, see [`fresh-install-quickstart.md`](fresh-install-quickstart.md).
 
 ---
 
@@ -212,7 +241,7 @@ mv -f ~/.local/bin/cortexkit-stdio-internal.new ~/.local/bin/cortexkit-stdio-int
 
 ### Optional Launcher Wrapper & Environment Variables
 
-`cortexkit-stdio-internal` auto-discovers the active SubC connection file (`$TMPDIR/subc-<uid>.connection.json` on stock macOS) and defaults to `SUBC_TRANSPORT=local` with zero env vars. If you want to customize defaults (for example, restrict allowed project roots or run `--aft-only` without Claustrum), wrap it in `~/.local/bin/cortexkit-stdio` (`chmod +x`):
+`cortexkit-stdio-internal` auto-discovers the active SubC connection file and defaults to `SUBC_TRANSPORT=local` with zero env vars. If you want to customize defaults (for example, restrict allowed project roots or run `--aft-only` without Claustrum), wrap it in `~/.local/bin/cortexkit-stdio` (`chmod +x`):
 
 ```sh
 #!/bin/sh
@@ -227,7 +256,7 @@ exec "$HOME/.local/bin/cortexkit-stdio-internal" "$@"
 
 | Variable | Purpose |
 | --- | --- |
-| `SUBC_CONNECTION_FILE` | Optional override for the SubC connection JSON path (leave unset on stock macOS to auto-discover `$TMPDIR/subc-<uid>.connection.json`). |
+| `SUBC_CONNECTION_FILE` | Optional override for the SubC connection JSON path (leave unset on stock macOS to auto-discover). |
 | `SUBC_TRANSPORT` | `local` forces Unix domain socket (`subc.sock`, recommended for sandboxed hosts); `tcp` forces TCP. |
 | `AFT_PROJECT_ROOT` | Fallback workspace root when no per-call `projectRoot` is supplied. |
 | `AFT_ALLOWED_ROOTS` | Comma-separated absolute directory prefixes; roots outside these are rejected. |
@@ -277,6 +306,17 @@ Antigravity reads three paths under `~/.gemini/`:
 If you fork `antigravity-config` into your own private repo and replace all `/Users/brethoffman` and `/Volumes/Topper2TB/Git` paths:
 - Run `./install.sh` (backs up existing `~/.gemini` targets to `~/.gemini/backups/` and links `config`, `cli/settings.json`, `skills`, `~/.local/bin/ucagy`, and `~/.local/bin/cortexkit-stdio`).
 - Use `./sync.sh status` for daily health checks, `./sync.sh adopt` if an editor's atomic write replaces a symlink with a regular file, `./sync.sh pull` to sync across machines, and `./sync.sh push "<msg>"` to commit and push.
+
+### Optional: Build `skill-loom` for Skill Bundles
+
+If you want to compile, validate, or convert multi-harness skill bundles (`SKILL.md` for Antigravity, Gemini Desktop, OpenCode, and Claude Code):
+
+```sh
+cd ~/Git/skill-loom
+bun install
+bun run build
+./dist/cli.js --help
+```
 
 ---
 
@@ -356,14 +396,14 @@ cp -a ~/.local/share/cortexkit/claustrum \
 ck upgrade
 ```
 
-After any `ck upgrade` or `ck-subc` restart, **restart Gemini Desktop App** (and any long-lived MCP host) so `cortexkit-stdio-internal` opens fresh SubC route handles instead of hitting `StaleRouteHandleError`.
+After any `ck upgrade` or `ck-subc` restart, **restart Gemini Desktop App** (and any long-lived MCP host) so `cortexkit-stdio-internal` opens fresh SubC route handles instead of hitting `StaleRouteHandleError`. Also update OpenCode/Pi npm host plugins (`npx @cortexkit/aft@latest setup`, `npx @cortexkit/magic-context@latest setup`) separately since `ck upgrade` only upgrades daemon binaries.
 
 ### Common Issues
 
 | Symptom | Cause & Fix |
 | --- | --- |
 | `StaleRouteHandleError` after `ck upgrade` | Cached SubC route handle expired after a module drain-restart. Restart Gemini.app / Antigravity to respawn the connector. |
-| `AFT bridge initialization skipped` on stderr | `ck-subc` isn't running, the SubC connection file is missing, or `AFT_PROJECT_ROOT` is unreadable. Verify `ck health` and `$TMPDIR/subc-$(id -u).connection.json` (and ensure no stale `~/.local/share/cortexkit/run/subc-connection.json` exists). |
+| `AFT bridge initialization skipped` on stderr | `ck-subc` isn't running, the SubC connection file is missing, or `AFT_PROJECT_ROOT` is unreadable. Verify `ck health` and check there is no stale `~/.local/share/cortexkit/run/subc-connection.json`. |
 | Connector exits immediately in Gemini.app (`SIGKILL` / exit 137) | Binary was copied in place instead of atomically renamed (`mv -f`), or placed on an external volume. Rebuild into `~/.local/bin/cortexkit-stdio-internal.new` and `mv -f`. |
 | `ck auth bootstrap` exits with code `3` | `ck-claustrum` is running and holds the single-writer lease. Stop `ck-subc`, bootstrap, then restart `ck-subc`. |
 | Failed to read Claustrum enrollment token | Verify `~/.config/cortexkit/remote-vault-mcp-enrollment.json` exists (`chmod 600`) with a 64-hex `"token"`, or launch with `--aft-only`. |
